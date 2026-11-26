@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PURPLE SIGNAL — Guardião de Banca</title>
+  <style>
+    :root {
+      --bg-deep: #090614;
+      --bg-panel: #120d26;
+      --bg-card: #181133;
+      --border-neon: rgba(168, 85, 247, 0.4);
+      --purple-main: #a855f7;
+      --pink-neon: #ec4899;
+      --blue-neon: #38bdf8;
+      --green-neon: #22c55e;
+      --red-neon: #ef4444;
+      --amber-neon: #f59e0b;
+      --text-main: #f8fafc;
+      --text-muted: #94a3b8;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Inter', system-ui, sans-serif; }
+
+    body {
+      background: radial-gradient(circle at 50% 0%, #24124d 0%, var(--bg-deep) 70%);
+      color: var(--text-main);
+      min-height: 100vh;
+      padding: 20px;
+    }
+
+    .container { max-width: 1000px; margin: 0 auto; }
+
+    .header {
+      background: var(--bg-panel);
+      padding: 20px;
+      border: 1px solid var(--border-neon);
+      border-radius: 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 20px;
+      box-shadow: 0 0 20px rgba(168, 85, 247, 0.2);
+    }
+
+    .brand-title {
+      font-size: 1.8rem;
+      font-weight: 900;
+      letter-spacing: 2px;
+      background: linear-gradient(90deg, var(--pink-neon), var(--purple-main), var(--blue-neon));
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .account-mode-selector {
+      display: flex;
+      gap: 10px;
+      background: var(--bg-deep);
+      padding: 6px;
+      border-radius: 10px;
+      border: 1px solid var(--border-neon);
+    }
+
+    .mode-btn {
+      padding: 8px 16px;
+      border: none;
+      border-radius: 6px;
+      font-weight: 700;
+      cursor: pointer;
+      color: var(--text-muted);
+      background: transparent;
+      transition: all 0.2s;
+    }
+
+    .mode-btn.active.demo { color: var(--blue-neon); box-shadow: 0 0 10px rgba(56, 189, 248, 0.3); }
+    .mode-btn.active.real { color: var(--pink-neon); box-shadow: 0 0 10px rgba(236, 72, 153, 0.3); }
+
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+    @media (max-width: 768px) { .grid { grid-template-columns: 1fr; } }
+
+    .card {
+      background: var(--bg-panel);
+      border: 1px solid var(--border-neon);
+      border-radius: 16px;
+      padding: 20px;
+    }
+
+    .card-title {
+      font-size: 1rem;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      color: var(--purple-main);
+      margin-bottom: 15px;
+    }
+
+    .form-group { margin-bottom: 15px; }
+    label { display: block; font-size: 0.8rem; color: var(--text-muted); margin-bottom: 6px; }
+    input, select {
+      width: 100%;
+      padding: 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border-neon);
+      background: var(--bg-card);
+      color: var(--text-main);
+      font-size: 1rem;
+    }
+
+    .btn {
+      width: 100%;
+      padding: 14px;
+      border: none;
+      border-radius: 8px;
+      font-weight: 700;
+      cursor: pointer;
+      font-size: 1rem;
+      margin-top: 10px;
+    }
+
+    .btn-primary {
+      background: linear-gradient(90deg, var(--pink-neon), var(--purple-main));
+      color: white;
+      box-shadow: 0 0 15px rgba(236, 72, 153, 0.4);
+    }
+
+    .balance-display {
+      text-align: center;
+      padding: 30px 0;
+      background: var(--bg-card);
+      border-radius: 12px;
+      margin-bottom: 20px;
+    }
+
+    .balance-value { font-size: 2.5rem; font-weight: 900; margin: 10px 0; }
+    .pnl { font-size: 1.1rem; font-weight: 700; }
+    .profit { color: var(--green-neon); }
+    .loss { color: var(--red-neon); }
+
+    .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 20px; }
+    .kpi-box { background: var(--bg-card); text-align: center; padding: 10px; border-radius: 8px; }
+    .kpi-value { font-size: 1.2rem; font-weight: 800; margin-top: 5px; }
+
+    .status-banner {
+      padding: 15px;
+      border-radius: 8px;
+      text-align: center;
+      font-weight: 700;
+      font-size: 1rem;
+      margin-bottom: 20px;
+      border: 1px solid transparent;
+    }
+    .status-safe { border-color: var(--blue-neon); color: var(--blue-neon); background: rgba(56, 189, 248, 0.1); }
+    .status-warning { border-color: var(--amber-neon); color: var(--amber-neon); background: rgba(245, 158, 11, 0.1); }
+    .status-danger { border-color: var(--red-neon); color: var(--red-neon); background: rgba(239, 68, 68, 0.1); }
+
+    .sim-controls { display: flex; gap: 10px; margin-top: 15px; }
+    .btn-win { background: rgba(34, 197, 94, 0.2); border: 1px solid var(--green-neon); color: var(--green-neon); flex: 1; padding: 10px; border-radius: 6px; font-weight: 700; cursor: pointer;}
+    .btn-loss { background: rgba(239, 68, 68, 0.2); border: 1px solid var(--red-neon); color: var(--red-neon); flex: 1; padding: 10px; border-radius: 6px; font-weight: 700; cursor: pointer;}
+
+    .alerts-container { max-height: 250px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
+    .alert-item { padding: 10px 15px; border-radius: 6px; font-size: 0.9rem; border-left: 4px solid transparent; }
+    .alert-item.info { background: var(--bg-card); border-left-color: var(--blue-neon); }
+    .alert-item.warning { background: var(--bg-card); border-left-color: var(--amber-neon); }
+    .alert-item.danger { background: var(--bg-card); border-left-color: var(--red-neon); }
+  </style>
+</head>
+<body>
+
+<div class="container">
+  <header class="header">
+    <div>
+      <div class="brand-title">PURPLE SIGNAL</div>
+      <div style="color: var(--text-muted); font-size: 0.8rem;">Guardião de Banca &amp; Telemetria</div>
+    </div>
+    
+    <div class="account-mode-selector">
+      <button id="modeDemo" class="mode-btn active demo" onclick="switchAccount('demo')">CONTA DEMO</button>
+      <button id="modeReal" class="mode-btn real" onclick="switchAccount('real')">CONTA REAL</button>
+    </div>
+  </header>
+
+  <div class="grid">
+    <!-- Configurações -->
+    <div class="card">
+      <div class="card-title">Configurar Parâmetros de Risco</div>
+      
+      <div class="form-group">
+        <label>Banca Inicial ($)</label>
+        <input type="number" id="initialBalance" value="1000">
+      </div>
+      
+      <div class="form-group">
+        <label>Stop Loss Diário (%)</label>
+        <input type="number" id="stopLoss" value="10">
+      </div>
+      
+      <div class="form-group">
+        <label>Meta de Lucro / Take Profit (%)</label>
+        <input type="number" id="takeProfit" value="15">
+      </div>
+      
+      <div class="form-group">
+        <label>Limite de Operações / Hora</label>
+        <input type="number" id="maxTrades" value="5">
+      </div>
+
+      <button class="btn btn-primary" onclick="initGuardian()">Inicializar Guardião</button>
+    </div>
+
+    <!-- Painel de Monitoramento -->
+    <div class="card">
+      <div class="card-title">Telemetria em Tempo Real</div>
+      
+      <div id="statusBanner" class="status-banner status-safe">
+        Aguardando inicialização...
+      </div>
+
+      <div class="balance-display">
+        <div style="font-size: 0.8rem; color: var(--text-muted);">SALDO ATUAL</div>
+        <div id="currentBalance" class="balance-value">$ 0.00</div>
+        <div id="pnlDisplay" class="pnl">Lucro: $ 0.00 (0.00%)</div>
+      </div>
+
+      <div class="kpis">
+        <div class="kpi-box">
+          <div style="font-size: 0.7rem; color: var(--text-muted);">Assertividade</div>
+          <div id="kpiWinRate" class="kpi-value">0%</div>
+        </div>
+        <div class="kpi-box">
+          <div style="font-size: 0.7rem; color: var(--text-muted);">Vitórias</div>
+          <div id="kpiWins" class="kpi-value">0</div>
+        </div>
+        <div class="kpi-box">
+          <div style="font-size: 0.7rem; color: var(--text-muted);">Derrotas</div>
+          <div id="kpiLosses" class="kpi-value">0</div>
+        </div>
+        <div class="kpi-box">
+          <div style="font-size: 0.7rem; color: var(--text-muted);">Ops/Hora</div>
+          <div id="kpiTradesHour" class="kpi-value">0</div>
+        </div>
+      </div>
+
+      <div class="card-title" style="margin-top: 20px;">Simular Operação</div>
+      <div class="sim-controls">
+        <button class="btn-win" onclick="recordTrade(true)">SIMULAR WIN (+85%)</button>
+        <button class="btn-loss" onclick="recordTrade(false)">SIMULAR LOSS (-100%)</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Central de Alertas -->
+  <div class="card" style="margin-top: 20px;">
+    <div class="card-title">Registro de Alertas do Guardião</div>
+    <div id="alertsList" class="alerts-container">
+      <div class="alert-item info">O sistema está pronto. Configure seus parâmetros e inicie o monitoramento.</div>
+    </div>
+  </div>
+</div>
+
+<script>
+  let currentMode = 'demo';
+  const state = {
+    demo: { initial: 1000, current: 1000, wins: 0, losses: 0, tradesTimes: [] },
+    real: { initial: 1000, current: 1000, wins: 0, losses: 0, tradesTimes: [] }
+  };
+
+  const config = {
+    stopLossPct: 10,
+    takeProfitPct: 15,
+    maxTradesPerHour: 5
+  };
+
+  function switchAccount(mode) {
+    currentMode = mode;
+    document.getElementById('modeDemo').classList.toggle('active', mode === 'demo');
+    document.getElementById('modeReal').classList.toggle('active', mode === 'real');
+    
+    // Atualiza os inputs com os valores da conta selecionada
+    document.getElementById('initialBalance').value = state[mode].initial;
+    updateDisplay();
+  }
+
+  function initGuardian() {
+    const initVal = parseFloat(document.getElementById('initialBalance').value);
+    config.stopLossPct = parseFloat(document.getElementById('stopLoss').value);
+    config.takeProfitPct = parseFloat(document.getElementById('takeProfit').value);
+    config.maxTradesPerHour = parseInt(document.getElementById('maxTrades').value);
+
+    state[currentMode].initial = initVal;
+    state[currentMode].current = initVal;
+    state[currentMode].wins = 0;
+    state[currentMode].losses = 0;
+    state[currentMode].tradesTimes = [];
+
+    addAlert('info', `Guardiao reiniciado para a conta ${currentMode.toUpperCase()}.`);
+    updateDisplay();
+  }
+
+  function recordTrade(win) {
+    const s = state[currentMode];
+    const now = Date.now();
+    s.tradesTimes.push(now);
+
+    // Remove operações com mais de 1 hora
+    s.tradesTimes = s.tradesTimes.filter(t => now - t < 3600000);
+
+    const stake = s.current * 0.05; // Risco fixo de 5% por operação
+    if (win) {
+      s.wins++;
+      s.current += stake * 0.85;
+      addAlert('info', `Operação ENCERRADA EM WIN +$${(stake*0.85).toFixed(2)}`);
+    } else {
+      s.losses++;
+      s.current -= stake;
+      addAlert('warning', `Operação ENCERRADA EM LOSS -$${stake.toFixed(2)}`);
+    }
+
+    evaluateRisk();
+    updateDisplay();
+  }
+
+  function evaluateRisk() {
+    const s = state[currentMode];
+    const pnl = ((s.current - s.initial) / s.initial) * 100;
+    const banner = document.getElementById('statusBanner');
+
+    if (pnl <= -config.stopLossPct) {
+      banner.className = 'status-banner status-danger';
+      banner.innerHTML = `⚠️ ALERTA CRÍTICO: Stop Loss de ${config.stopLossPct}% atingido! Pare de operar.`;
+      addAlert('danger', `Limite de perda diária atingido (${pnl.toFixed(2)}%). Proteja seu capital.`);
+      return;
+    }
+
+    if (pnl >= config.takeProfitPct) {
+      banner.className = 'status-banner status-safe';
+      banner.className = 'status-banner status-safe';
+      banner.style.borderColor = 'var(--green-neon)';
+      banner.style.color = 'var(--green-neon)';
+      banner.innerHTML = `🎉 PARABÉNS: Meta de ${config.takeProfitPct}% batida! Considere encerrar o dia.`;
+      addAlert('info', `Meta de lucro alcançada (+${pnl.toFixed(2)}%).`);
+      return;
+    }
+
+    if (s.tradesTimes.length >= config.maxTradesPerHour) {
+      banner.className = 'status-banner status-warning';
+      banner.innerHTML = `⏳ ALERTA DE OVERTRADING: Você atingiu o limite de ${config.maxTradesPerHour} operações na última hora.`;
+      addAlert('warning', 'Alta frequência de operações detectada. Faça uma pausa.');
+      return;
+    }
+
+    banner.className = 'status-banner status-safe';
+    banner.innerHTML = '🟢 MONITORANDO: Banca operando dentro dos parâmetros de segurança.';
+  }
+
+  function updateDisplay() {
+    const s = state[currentMode];
+    const pnl = s.current - s.initial;
+    const pnlPct = (pnl / s.initial) * 100;
+
+    document.getElementById('currentBalance').innerText = `$ ${s.current.toFixed(2)}`;
+    
+    const pnlDisp = document.getElementById('pnlDisplay');
+    pnlDisp.innerText = `Lucro: $ ${pnl.toFixed(2)} (${pnlPct.toFixed(2)}%)`;
+    pnlDisp.className = `pnl ${pnl >= 0 ? 'profit' : 'loss'}`;
+
+    const totalTrades = s.wins + s.losses;
+    const winRate = totalTrades > 0 ? (s.wins / totalTrades) * 100 : 0;
+
+    document.getElementById('kpiWinRate').innerText = `${winRate.toFixed(0)}%`;
+    document.getElementById('kpiWins').innerText = s.wins;
+    document.getElementById('kpiLosses').innerText = s.losses;
+    document.getElementById('kpiTradesHour').innerText = s.tradesTimes.length;
+  }
+
+  function addAlert(type, message) {
+    const alertsList = document.getElementById('alertsList');
+    const time = new Date().toLocaleTimeString();
+    const item = document.createElement('div');
+    item.className = `alert-item ${type}`;
+    item.innerText = `[${time}] ${message}`;
+    alertsList.prepend(item);
+  }
+
+  // Inicializa a exibição padrão
+  updateDisplay();
+</script>
+
+</body>
+</html>
