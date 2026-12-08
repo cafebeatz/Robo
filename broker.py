@@ -1,256 +1,216 @@
-"""Processo isolado por sessão de corretora.
-
-O worker envia mensagens de etapa durante o handshake para que o processo pai
-consiga distinguir inicialização, autenticação e consultas posteriores.
+"""
+Camada de corretoras: IQ Option e Polarium Broker.
+Cada sessão real roda num processo separado (broker_worker) para não travar o servidor.
+Modo simulado: mercado sintético persistente por ativo/timeframe.
 """
 from __future__ import annotations
 
+import asyncio
+import logging
+import multiprocessing as mp
+import random
 import time
-import traceback
+import uuid
+from dataclasses import dataclass, field
+from typing import Optional
 
-HOSTS = {
-    "iqoption": {
-        "ws": "wss://iqoption.com/echo/websocket",
-        "https": "https://iqoption.com/api",
-        "auth": "auth.iqoption.com",
-        "event": "event.iqoption.com",
-    },
-    "polarium": {
-        "ws": "wss://ws.trade.polariumbroker.com/echo/websocket",
-        "https": "https://trade.polariumbroker.com/api",
-        "auth": "auth.trade.polariumbroker.com",
-        "event": "event.trade.polariumbroker.com",
-    },
-}
+import numpy as np
 
+from broker_worker import worker_main
 
-def _send_stage(conn, stage: str) -> None:
-    """Envia progresso sem incluir usuário, senha ou tokens."""
-    try:
-        conn.send({"_stage": stage})
-    except (BrokenPipeError, EOFError, OSError):
-        pass
+logger = logging.getLogger(__name__)
+_CTX = mp.get_context("spawn")
+
+DEFAULT_ASSETS = [
+    "EURUSD", "GBPUSD", "USDJPY", "AUDUSD", "USDCAD", "USDCHF", "NZDUSD",
+    "EURJPY", "EURGBP", "GBPJPY", "EURCHF", "AUDJPY", "AUDCAD", "CADJPY",
+    "EURUSD-OTC", "GBPUSD-OTC", "USDJPY-OTC", "AUDCAD-OTC", "EURJPY-OTC",
+]
+MAX_REAL_ASSETS = 25
+TIMEFRAME_SECONDS = {"M1": 60, "M5": 300, "M15": 900}
+SIM_PAYOUT = 0.85
 
 
-def _send_result(conn, payload: dict) -> bool:
-    try:
-        conn.send(payload)
-        return True
-    except (BrokenPipeError, EOFError, OSError):
-        return False
+@dataclass
+class BrokerSession:
+    broker: str
+    email: str
+    account_type: str = "demo"
+    connected: bool = False
+    simulated: bool = True
+    balance: float = 10000.0
+    currency: str = "USD"
+    message: str = ""
+    assets: list[str] = field(default_factory=lambda: list(DEFAULT_ASSETS))
+    proc: Optional[object] = field(default=None, repr=False)
+    conn: Optional[object] = field(default=None, repr=False)
+    lock: asyncio.Lock = field(default_factory=asyncio.Lock, repr=False)
 
 
-def _patch_hosts(broker: str) -> None:
-    if broker == "iqoption":
-        return
-    if broker not in HOSTS:
-        raise ValueError(f"Corretora não suportada: {broker}")
-
-    import iqoptionapi.api as api_mod
-    import iqoptionapi.stable_api as stable_mod
-
-    h = HOSTS[broker]
-    base = api_mod.IQOptionAPI
-
-    class PatchedAPI(base):
-        def __init__(self, host, username, password, proxies=None):
-            super().__init__(host, username, password, proxies)
-            self.wss_url = h["ws"]
-            self.https_url = h["https"]
-
-        def send_http_request_v2(self, url, method, data=None, params=None, headers=None):
-            url = url.replace("auth.iqoption.com", h["auth"]).replace(
-                "event.iqoption.com", h["event"]
-            )
-            return super().send_http_request_v2(
-                url, method, data=data, params=params, headers=headers
-            )
-
-    stable_mod.IQOptionAPI = PatchedAPI
+async def _recv(conn, timeout: float):
+    loop = asyncio.get_running_loop()
+    ready = await loop.run_in_executor(None, conn.poll, timeout)
+    if not ready:
+        raise TimeoutError("Corretora não respondeu a tempo")
+    return conn.recv()
 
 
-def _open_assets(client) -> list[str]:
-    from iqoptionapi.constants import ACTIVES
-
-    data = client.get_all_init_v2() or {}
-    names: list[str] = []
-    for kind in ("turbo", "binary"):
-        for active in (data.get(kind, {}) or {}).get("actives", {}).values():
-            try:
-                name = str(active["name"]).split(".")[1]
-            except Exception:
-                continue
-            if active.get("enabled") and not active.get("is_suspended") and name in ACTIVES:
-                names.append(name)
-    return sorted(set(names))
-
-
-def _candles(client, asset: str, tf: int, count: int):
-    raw = client.get_candles(asset, tf, count, time.time())
-    if not raw:
-        return None
-    return [
-        {
-            "ts": int(c["from"]),
-            "open": float(c["open"]),
-            "high": float(c["max"]),
-            "low": float(c["min"]),
-            "close": float(c["close"]),
-            "volume": float(c.get("volume") or 0),
-        }
-        for c in raw
-    ]
-
-
-def worker_main(conn, broker: str, email: str, password: str, account_type: str, read_only: bool = False) -> None:
-    client = None
-    try:
-        _send_stage(conn, "iniciando worker")
-
-        _send_stage(conn, "configurando corretora")
-        _patch_hosts(broker)
-
-        _send_stage(conn, "importando biblioteca IQ Option")
-        from iqoptionapi.stable_api import IQ_Option
-
-        _send_stage(conn, "criando cliente")
-        client = IQ_Option(email, password)
-
-        _send_stage(conn, "autenticando na corretora")
-        ok, reason = client.connect()
-        if not ok:
-            _send_result(conn, {"ok": False, "error": str(reason)})
-            return
-
-        _send_stage(conn, "autenticação aceita")
-
-        _send_stage(conn, "selecionando conta")
-        client.change_balance("PRACTICE" if account_type == "demo" else "REAL")
-
-        _send_stage(conn, "consultando saldo")
-        info = {
-            "balance": float(client.get_balance()),
-            "currency": str(client.get_currency() or "USD"),
-        }
-
-        _send_stage(conn, "consultando ativos")
+async def _call(session: BrokerSession, cmd: dict, timeout: float = 30.0) -> dict:
+    async with session.lock:
+        if session.conn is None or session.proc is None or not session.proc.is_alive():
+            raise ConnectionError("Conexão com a corretora perdida")
+        session.conn.send(cmd)
         try:
-            info["assets"] = _open_assets(client)
-        except Exception as exc:  # noqa: BLE001
-            # A conexão pode estar autenticada mesmo se a lista de ativos falhar.
-            info["assets"] = []
-            _send_stage(conn, f"consulta de ativos falhou: {type(exc).__name__}")
+            return await _recv(session.conn, timeout)
+        except TimeoutError:
+            _kill(session)
+            session.message = "A corretora parou de responder. Reconecte."
+            raise
 
-        _send_stage(conn, "enviando confirmação de conexão")
-        if not _send_result(conn, {"ok": True, **info}):
-            return
 
-    except Exception as exc:  # noqa: BLE001
-        _send_result(
-            conn,
-            {
-                "ok": False,
-                "error": f"{type(exc).__name__}: {exc}",
-                "trace": traceback.format_exc()[-1200:],
-            },
-        )
-        return
-
-    # Loop de comandos da sessão: mantido após o handshake.
-    while True:
+def _kill(session: BrokerSession) -> None:
+    if session.proc is not None:
         try:
-            cmd = conn.recv()
-        except EOFError:
-            break
-        except (OSError, BrokenPipeError):
-            break
-
-        op = cmd.get("op")
-        try:
-            if op == "close":
-                break
-
-            if op == "candles_many":
-                out = {}
-                for asset in cmd["assets"]:
-                    try:
-                        candles = _candles(client, asset, cmd["tf"], cmd["count"])
-                        if candles:
-                            out[asset] = candles
-                    except Exception:  # noqa: BLE001
-                        continue
-                _send_result(conn, {"ok": True, "data": out})
-
-            elif op == "balance":
-                _send_result(conn, {"ok": True, "balance": float(client.get_balance())})
-
-            elif op == "account_snapshot":
-                try:
-                    currency = str(client.get_currency() or "USD")
-                except Exception:
-                    currency = "USD"
-                _send_result(conn, {
-                    "ok": True,
-                    "balance": float(client.get_balance()),
-                    "currency": currency,
-                    "read_only": True,
-                })
-
-            elif op == "buy":
-                if read_only:
-                    _send_result(conn, {"ok": False, "error": "Sessão somente leitura: envio de ordens bloqueado."})
-                    continue
-                minutes = cmd["minutes"]
-                ok, order_id = client.buy(
-                    float(cmd["amount"]),
-                    cmd["asset"],
-                    cmd["action"],
-                    int(minutes),
-                )
-                if ok:
-                    _send_result(conn, {"ok": True, "order_id": order_id})
-                else:
-                    _send_result(
-                        conn,
-                        {"ok": False, "error": str(order_id or "Ordem recusada pela corretora")},
-                    )
-
-            elif op == "check":
-                closed = client.api.socket_option_closed.get(cmd["order_id"])
-                if not closed:
-                    _send_result(conn, {"ok": True, "done": False})
-                else:
-                    msg = closed["msg"]
-                    win = msg.get("win")
-                    profit = 0.0 if win == "equal" else (
-                        -float(msg.get("sum", 0))
-                        if win == "loose"
-                        else float(msg.get("win_amount", 0)) - float(msg.get("sum", 0))
-                    )
-                    _send_result(
-                        conn,
-                        {"ok": True, "done": True, "win": win, "profit": round(profit, 2)},
-                    )
-
-            else:
-                _send_result(conn, {"ok": False, "error": f"op desconhecida {op}"})
-
-        except Exception as exc:  # noqa: BLE001
-            _send_result(
-                conn,
-                {
-                    "ok": False,
-                    "error": f"{type(exc).__name__}: {exc}",
-                    "trace": traceback.format_exc()[-1200:],
-                },
-            )
-
-    if client is not None:
-        try:
-            client.close_connect()
+            session.proc.terminate()
+            session.proc.join(2)
+            if session.proc.is_alive():
+                session.proc.kill()
         except Exception:  # noqa: BLE001
             pass
+    session.proc = None
+    session.conn = None
+
+
+def _broker_name(broker: str) -> str:
+    return "Polarium Broker" if broker == "polarium" else "IQ Option"
+
+
+async def connect_broker(broker: str, email: str, password: str, account_type: str, simulate: bool = False) -> BrokerSession:
+    session = BrokerSession(broker=broker, email=email, account_type=account_type)
+    if simulate:
+        session.connected = True
+        session.message = "Modo simulado escolhido pelo usuário"
+        return session
+
+    parent, child = _CTX.Pipe()
+    proc = _CTX.Process(target=worker_main, args=(child, broker, email, password, account_type), daemon=True)
+    proc.start()
+    session.proc, session.conn = proc, parent
     try:
-        conn.close()
-    except Exception:  # noqa: BLE001
-        pass
+        res = await _recv(parent, 45.0)
+    except TimeoutError:
+        _kill(session)
+        res = {"ok": False, "error": "Timeout na conexão com a corretora"}
+
+    if res.get("ok"):
+        session.connected = True
+        session.simulated = False
+        session.balance = res["balance"]
+        session.currency = res["currency"]
+        if res.get("assets"):
+            otc_last = sorted(res["assets"], key=lambda a: ("OTC" in a, a))
+            session.assets = otc_last[:MAX_REAL_ASSETS]
+        session.message = f"Conectado à {_broker_name(broker)} ({account_type.upper()})"
+        return session
+
+    _kill(session)
+    msg = str(res.get("error", ""))
+    if "invalid_credentials" in msg or "wrong credentials" in msg:
+        raise PermissionError("Login ou senha da corretora incorretos")
+    if "2fa" in msg.lower() or "two_factor" in msg or "verify" in msg.lower():
+        raise PermissionError("Sua conta usa verificação em 2 etapas — desative-a na corretora para conectar")
+    logger.warning("Falha conectando %s: %s", broker, msg[:300])
+    raise ConnectionError(f"Não foi possível conectar à {_broker_name(broker)}: {msg[:160] or 'erro desconhecido'}")
+
+
+def disconnect_broker(session: BrokerSession) -> None:
+    if session.conn is not None:
+        try:
+            session.conn.send({"op": "close"})
+        except Exception:  # noqa: BLE001
+            pass
+    _kill(session)
+    session.connected = False
+
+
+# ------------------ Mercado simulado ------------------
+_SIM_STATE: dict[str, dict] = {}
+
+
+def _new_candle(rng: random.Random, ts: int, price: float, tf: int, phase: float) -> dict:
+    drift = np.sin(ts / (tf * 40) + phase) * 0.0006
+    vol = 0.0012 + rng.random() * 0.0008
+    close_p = price + rng.gauss(drift, vol)
+    return {
+        "ts": ts, "open": price,
+        "high": max(price, close_p) + abs(rng.gauss(0, vol / 2)),
+        "low": min(price, close_p) - abs(rng.gauss(0, vol / 2)),
+        "close": close_p, "volume": rng.randint(100, 5000),
+    }
+
+
+def _simulate_candles(asset: str, timeframe: str, count: int) -> list[dict]:
+    tf = TIMEFRAME_SECONDS.get(timeframe, 60)
+    key = f"{asset}:{timeframe}"
+    now_bucket = int(time.time()) // tf * tf
+    st = _SIM_STATE.get(key)
+    if st is None:
+        rng = random.Random(f"{asset}{timeframe}")
+        price = 0.8 + rng.random() * 1.2
+        phase = rng.random() * 6.28
+        candles = []
+        for i in range(count, 0, -1):
+            c = _new_candle(rng, now_bucket - i * tf, price, tf, phase)
+            candles.append(c)
+            price = c["close"]
+        candles.append(_new_candle(rng, now_bucket, price, tf, phase))
+        st = _SIM_STATE[key] = {"rng": rng, "phase": phase, "candles": candles}
+    rng, candles = st["rng"], st["candles"]
+    while candles[-1]["ts"] < now_bucket:
+        candles.append(_new_candle(rng, candles[-1]["ts"] + tf, candles[-1]["close"], tf, st["phase"]))
+    cur = candles[-1]
+    cur["close"] += rng.gauss(0, 0.0003)
+    cur["high"] = max(cur["high"], cur["close"])
+    cur["low"] = min(cur["low"], cur["close"])
+    del candles[:-max(count, 150)]
+    return [dict(c) for c in candles[-count:]]
+
+
+# ------------------ API usada pelo servidor ------------------
+async def get_candles_many(session: BrokerSession, assets: list[str], timeframe: str, count: int = 120) -> dict:
+    if session.simulated:
+        return {a: _simulate_candles(a, timeframe, count) for a in assets}
+    res = await _call(session, {"op": "candles_many", "assets": assets,
+                                "tf": TIMEFRAME_SECONDS[timeframe], "count": count}, timeout=90.0)
+    return res.get("data", {}) if res.get("ok") else {}
+
+
+async def get_candles(session: BrokerSession, asset: str, timeframe: str, count: int = 120) -> list[dict]:
+    return (await get_candles_many(session, [asset], timeframe, count)).get(asset, [])
+
+
+async def place_trade(session: BrokerSession, asset: str, direction: str, amount: float, timeframe: str) -> str:
+    if session.simulated:
+        if amount > session.balance:
+            raise ValueError("Saldo simulado insuficiente")
+        session.balance = round(session.balance - amount, 2)
+        return f"SIM-{uuid.uuid4().hex[:10]}"
+    minutes = TIMEFRAME_SECONDS[timeframe] // 60
+    res = await _call(session, {"op": "buy", "asset": asset, "action": direction.lower(),
+                                "amount": amount, "minutes": minutes}, timeout=20.0)
+    if not res.get("ok"):
+        raise ValueError(res.get("error") or "Ordem recusada")
+    return str(res["order_id"])
+
+
+async def check_trade(session: BrokerSession, order_id: str) -> dict:
+    res = await _call(session, {"op": "check", "order_id": int(order_id)}, timeout=10.0)
+    return res if res.get("ok") else {"done": False}
+
+
+async def refresh_balance(session: BrokerSession) -> None:
+    if session.simulated:
+        return
+    res = await _call(session, {"op": "balance"}, timeout=10.0)
+    if res.get("ok"):
+        session.balance = res["balance"]
