@@ -6,6 +6,7 @@ It deliberately contains no broker/order-routing code.
 from __future__ import annotations
 
 import asyncio
+import math
 import os
 import re
 import time
@@ -25,8 +26,8 @@ TARGET_ATR = float(os.getenv("B3_TARGET_ATR", "2.0"))
 
 class TickIn(BaseModel):
     symbol: str = Field(min_length=3, max_length=24)
-    price: float = Field(gt=0)
-    volume: float = Field(default=0, ge=0)
+    price: float = Field(gt=0, allow_inf_nan=False)
+    volume: float = Field(default=0, ge=0, allow_inf_nan=False)
     exchange_ts_ms: int = Field(gt=0)
     source: str = Field(min_length=2, max_length=80)
 
@@ -34,10 +35,26 @@ ticks: dict[str, deque] = defaultdict(lambda: deque(maxlen=5000))
 candles: dict[str, deque] = defaultdict(lambda: deque(maxlen=500))
 signals: dict[str, dict] = {}
 last_tick: dict[str, dict] = {}
+feed_latency_samples: dict[str, deque] = defaultdict(lambda: deque(maxlen=1000))
+processing_samples: dict[str, deque] = defaultdict(lambda: deque(maxlen=1000))
 clients: set[WebSocket] = set()
 lock = asyncio.Lock()
 ingested = 0
 rejected = 0
+
+def _latency_summary(samples: deque) -> dict:
+    values = sorted(samples)
+    if not values:
+        return {"samples": 0, "min_ms": None, "avg_ms": None, "p50_ms": None, "p95_ms": None, "max_ms": None}
+    def percentile(p: float) -> float:
+        index = max(0, min(len(values) - 1, math.ceil(p * len(values)) - 1))
+        return round(values[index], 3)
+    return {
+        "samples": len(values), "min_ms": round(values[0], 3),
+        "avg_ms": round(sum(values) / len(values), 3),
+        "p50_ms": percentile(0.50), "p95_ms": percentile(0.95),
+        "max_ms": round(values[-1], 3),
+    }
 
 def _now_iso(ms: int) -> str:
     return datetime.fromtimestamp(ms / 1000, timezone.utc).isoformat()
@@ -130,7 +147,7 @@ async def ingest_tick(payload: TickIn, x_b3_ingest_key: str | None = Header(defa
         raise HTTPException(status_code=409, detail="Tick fora de ordem.")
     tick = {"symbol": symbol, "price": payload.price, "volume": payload.volume,
             "exchange_ts_ms": payload.exchange_ts_ms, "received_ts_ms": received_ms,
-            "feed_latency_ms": max(0, age), "source": payload.source}
+            "feed_latency_ms": max(0, age), "clock_skew_ms": max(0, -age), "source": payload.source}
     async with lock:
         ticks[symbol].append(tick)
         _update_candle(symbol, tick)
@@ -138,6 +155,8 @@ async def ingest_tick(payload: TickIn, x_b3_ingest_key: str | None = Header(defa
         ingested += 1
         signal = _evaluate(symbol, tick)
         tick["processing_ms"] = round((time.perf_counter_ns() - started) / 1_000_000, 3)
+        feed_latency_samples[symbol].append(tick["feed_latency_ms"])
+        processing_samples[symbol].append(tick["processing_ms"])
         if signal:
             signal["processing_ms"] = tick["processing_ms"]
             signals[signal["id"]] = signal
@@ -165,12 +184,16 @@ async def b3_status():
         feed[symbol] = {"price": tick["price"], "source": tick["source"],
                         "age_ms": age, "fresh": 0 <= age <= MAX_TICK_AGE_MS,
                         "feed_latency_ms": tick["feed_latency_ms"],
-                        "processing_ms": tick.get("processing_ms")}
+                        "processing_ms": tick.get("processing_ms"),
+                        "clock_skew_ms": tick.get("clock_skew_ms", 0),
+                        "feed_latency": _latency_summary(feed_latency_samples[symbol]),
+                        "processing_latency": _latency_summary(processing_samples[symbol])}
     return {"market": "B3", "mode": "PAPER_ONLY", "orders_enabled": False,
             "feed_configured": bool(os.getenv("B3_INGEST_KEY")),
             "feed_note": "Sem feed conectado: nenhum preço é inventado. Envie ticks de um provedor autorizado.",
             "max_tick_age_ms": MAX_TICK_AGE_MS, "symbols": feed,
             "ticks_received": ingested, "ticks_rejected": rejected,
+            "latency_window_size": 1000,
             "signals_count": len(signals), "stop_atr": STOP_ATR, "target_atr": TARGET_ATR}
 
 @router.get("/signals")
