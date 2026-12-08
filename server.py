@@ -31,6 +31,7 @@ from broker import (
     get_candles, get_candles_many, place_trade, refresh_balance,
 )
 from strategy import analyze_candles, sma
+from b3_analyzer import router as b3_router
 
 # -------- Infra --------
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
@@ -489,6 +490,7 @@ async def chart(asset: str, user=Depends(get_current_user)):
 
 # -------- App setup --------
 app.include_router(api)
+app.include_router(b3_router, prefix="/api")
 
 app.add_middleware(
     CORSMiddleware,
