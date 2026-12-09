@@ -19,6 +19,8 @@ from pathlib import Path
 from fastapi import FastAPI, Header, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
+
+from strategy import analyze_candles
 from starlette.middleware.cors import CORSMiddleware
 
 ROOT_DIR = Path(__file__).resolve().parent
@@ -109,34 +111,40 @@ def _atr(series: list[dict]) -> float | None:
 
 
 def _evaluate(symbol: str, tick: dict) -> dict | None:
+    """Gera sinal informativo usando a estratégia atual do Purple Signal."""
     series = list(candles[symbol])
-    # Usa somente candles M1 encerrados para identificar rompimento.
-    if len(series) < max(ATR_PERIOD + 1, LOOKBACK + 1):
-        return None
+
+    # O último candle está em formação; a estratégia só recebe candles encerrados.
     completed = series[:-1]
-    window = completed[-LOOKBACK:]
+    if len(completed) < 50:
+        return None
+
     atr = _atr(completed)
-    if not atr or atr <= 0:
+    if atr is None or atr <= 0:
         return None
 
-    prior_high = max(candle["high"] for candle in window)
-    prior_low = min(candle["low"] for candle in window)
-    direction = (
-        "COMPRA" if tick["price"] > prior_high
-        else "VENDA" if tick["price"] < prior_low
-        else None
-    )
-    if not direction:
+    analysis = analyze_candles(completed)
+    if not analysis.get("ready"):
         return None
 
+    purple_direction = str(analysis.get("direction", "NEUTRO")).upper()
+    if purple_direction not in ("CALL", "PUT"):
+        return None
+
+    direction = "COMPRA" if purple_direction == "CALL" else "VENDA"
     key = f"{symbol}:{direction}:{tick['exchange_ts_ms'] // 60000}"
     if key in signals:
         return None
 
-    entry = tick["price"]
+    entry = float(tick["price"])
     distance = atr * STOP_ATR
     stop = entry - distance if direction == "COMPRA" else entry + distance
-    target = entry + atr * TARGET_ATR if direction == "COMPRA" else entry - atr * TARGET_ATR
+    target_distance = atr * TARGET_ATR
+    target = entry + target_distance if direction == "COMPRA" else entry - target_distance
+
+    indicators = analysis.get("indicators") or {}
+    trigger = indicators.get("rsi_kdj_primary_trigger") or indicators.get("rsi_kdj_flow_gate") or {}
+
     return {
         "id": key,
         "symbol": symbol,
@@ -146,11 +154,29 @@ def _evaluate(symbol: str, tick: dict) -> dict | None:
         "take_profit": round(target, 2),
         "atr_1m": round(atr, 2),
         "risk_points": round(distance, 2),
-        "reward_points": round(atr * TARGET_ATR, 2),
+        "reward_points": round(target_distance, 2),
         "rr": round(TARGET_ATR / STOP_ATR, 2),
         "timeframe": "M1",
         "status": "PAPER_SIGNAL",
         "orders_enabled": False,
+        "strategy": "PURPLE_SIGNAL_GITHUB_MAIN",
+        "strategy_version": indicators.get("strategy_version", "UNKNOWN"),
+        "confidence": int(analysis.get("confidence", 0) or 0),
+        "strategy_reason": analysis.get("reason", ""),
+        "trigger_mode": indicators.get("entry_trigger_mode", trigger.get("trigger_mode", "")),
+        "trigger_reason": trigger.get("reason", ""),
+        "fusion_score": indicators.get("fusion_score"),
+        "fusion_group_scores": indicators.get("fusion_group_scores"),
+        "fusion_group_weights": indicators.get("fusion_group_weights"),
+        "rsi": indicators.get("rsi"),
+        "kdj_k": indicators.get("kdj_k"),
+        "kdj_d": indicators.get("kdj_d"),
+        "kdj_j": indicators.get("kdj_j"),
+        "flow_direction": indicators.get("flow_direction", "NEUTRO"),
+        "flow_strength": indicators.get("flow_strength", 0),
+        "candle_strength_direction": indicators.get("candle_strength_direction", "NEUTRO"),
+        "market_structure_direction": indicators.get("market_structure_direction", "NEUTRO"),
+        "exhaustion_reversal_confirmed": indicators.get("rsi_exhaustion_reversal_confirmed", False),
         "exchange_ts": _now_iso(tick["exchange_ts_ms"]),
         "received_ts": _now_iso(tick["received_ts_ms"]),
         "feed_latency_ms": tick["feed_latency_ms"],
@@ -287,6 +313,8 @@ async def b3_status():
         "signals_count": len(signals),
         "stop_atr": STOP_ATR,
         "target_atr": TARGET_ATR,
+        "strategy": "PURPLE_SIGNAL_GITHUB_MAIN",
+        "strategy_version": "V17_RSI14_DIRECTION_KDJ933_CONFIRMATION",
     }
 
 
