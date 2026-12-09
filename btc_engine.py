@@ -230,9 +230,9 @@ def _fib_targets(direction, price, indicators, rows):
             tp1, tp2 = price - max(stop - price, atr) * 1.272, price - max(stop - price, atr) * 1.618
     return {
         "stop_loss": round(stop, 2), "take_profit": round(tp1, 2),
-        "take_profit_2": round(tp2, 2), "fib_swing_high": round(high, 2),
+        "take_profit_2": round(tp2, 2), "take_profit_3": round((high + span) if direction == "CALL" else (low - span), 2), "fib_swing_high": round(high, 2),
         "fib_swing_low": round(low, 2), "fib_extension_1": 1.272,
-        "fib_extension_2": 1.618,
+        "fib_extension_2": 1.618, "fib_extension_3": 2.0,
         "fib_38_2": indicators.get("fibonacci_38_2"),
         "fib_50": indicators.get("fibonacci_50"),
         "fib_61_8": indicators.get("fibonacci_61_8")
@@ -276,6 +276,16 @@ async def collect_once():
                       "sources": source_status})
         return
     price, rows = parsed[selected]
+    # Atualiza os candles posteriores ao sinal para que cada gráfico acompanhe a operação paper.
+    for existing in signals:
+        start = int(existing.get("signal_candle_time") or 0)
+        history = existing.setdefault("candle_history", [])
+        known = {int(x.get("time", 0)) for x in history}
+        for candle in rows:
+            stamp = int(candle["open_time"] // 1000)
+            if stamp >= start and stamp not in known:
+                history.append({**candle, "time": stamp})
+        existing["candle_history"] = history[-240:]
     if price <= 0:
         raise ValueError("Preço BTC inválido")
 
@@ -360,6 +370,8 @@ async def collect_once():
                 "aggressor": aggressors.get("dominant_aggressor"),
                 "flow_delta_btc": flow_delta,
                 "timestamp": datetime.now(timezone.utc).isoformat(),
+                "signal_candle_time": int(candle_id // 1000),
+                "candle_history": [{**c, "time": int(c["open_time"] // 1000)} for c in rows[-120:]],
                 "status": "PAPER_SIGNAL", "orders_enabled": False
             }
             if signal["id"] not in signal_ids:
