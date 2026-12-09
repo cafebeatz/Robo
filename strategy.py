@@ -2867,6 +2867,9 @@ def _analyze_candles_legacy(candles: list[dict]) -> dict:
     active = [name for name, data in modules.items() if data.get("active")]
     indicators = dict(result.get("indicators") or {})
     indicators.update({
+        "rsi_recent_values": [round(float(x), 4) for x in rsi14.tail(12).tolist()],
+        "kdj_k_recent_values": [round(float(x), 4) for x in k.tail(12).tolist()],
+        "kdj_j_recent_values": [round(float(x), 4) for x in j.tail(12).tolist()],
         "strategy_version": "V9_FLEXIBLE_MARKET_CONTEXT",
         "primary_strategy": "PARALLEL_INDEPENDENT_STRATEGIES",
         "strategy_modules": modules,
@@ -3134,18 +3137,30 @@ def _price_action_primary_gate(indicators: dict, config: dict | None = None) -> 
     rsi_low = float(config.get("rsi_low", 30))
     j_high = float(config.get("j_high", 100))
     j_low = float(config.get("j_low", 0))
-    overbought_exhaustion = bool(
-        indicators.get("exhaustion_overbought_recent", False)
-        or indicators.get("exhaustion_overbought", False)
-        or rsi_value >= rsi_high or j >= j_high or k >= float(config.get("k_high", 80))
-    )
-    oversold_exhaustion = bool(
-        indicators.get("exhaustion_oversold_recent", False)
-        or indicators.get("exhaustion_oversold", False)
-        or rsi_value <= rsi_low or j <= j_low or k <= float(config.get("k_low", 20))
-    )
-    overbought_age = 0 if (rsi_value >= rsi_high or j >= j_high or k >= float(config.get("k_high", 80))) else int(indicators.get("exhaustion_overbought_age", -1))
-    oversold_age = 0 if (rsi_value <= rsi_low or j <= j_low or k <= float(config.get("k_low", 20))) else int(indicators.get("exhaustion_oversold_age", -1))
+    k_high = float(config.get("k_high", 80))
+    k_low = float(config.get("k_low", 20))
+    rsi_history = list(indicators.get("rsi_recent_values") or [rsi_value])
+    k_history = list(indicators.get("kdj_k_recent_values") or [k])
+    j_history = list(indicators.get("kdj_j_recent_values") or [j])
+
+    def latest_extreme_age(values, predicate):
+        positions = [idx for idx, value in enumerate(values) if value is not None and predicate(float(value))]
+        return len(values) - 1 - positions[-1] if positions else -1
+
+    overbought_ages = [
+        latest_extreme_age(rsi_history, lambda value: value >= rsi_high),
+        latest_extreme_age(k_history, lambda value: value >= k_high),
+        latest_extreme_age(j_history, lambda value: value >= j_high),
+    ]
+    oversold_ages = [
+        latest_extreme_age(rsi_history, lambda value: value <= rsi_low),
+        latest_extreme_age(k_history, lambda value: value <= k_low),
+        latest_extreme_age(j_history, lambda value: value <= j_low),
+    ]
+    overbought_age = min((age for age in overbought_ages if age >= 0), default=-1)
+    oversold_age = min((age for age in oversold_ages if age >= 0), default=-1)
+    overbought_exhaustion = 0 <= overbought_age < 12
+    oversold_exhaustion = 0 <= oversold_age < 12
     exhaustion_put = bool(
         overbought_exhaustion and 0 <= overbought_age < 12
         and rsi_direction == "DOWN" and j_cross_down
@@ -3273,6 +3288,8 @@ def _price_action_primary_gate(indicators: dict, config: dict | None = None) -> 
         "flow_confirmation_passed": flow_confirmation,
         "flow_alignment": round(flow_alignment, 3),
         "candle_alignment": round(candle_alignment, 1),
+        "rsi_kdj_cross_passed": bool(selected != "NEUTRO" and (j_cross_up if selected == "CALL" else j_cross_down)),
+        "rsi_slope_passed": bool(selected != "NEUTRO" and rsi_direction == ("UP" if selected == "CALL" else "DOWN")),
         "rsi": round(rsi_value, 2), "kdj_k": round(k, 2), "kdj_d": round(d, 2), "kdj_j": round(j, 2),
         "kdj_j_crossed_up": bool(j_cross_up), "kdj_j_crossed_down": bool(j_cross_down),
         "kdj_j_above_k_d": bool(j_above_both), "kdj_j_below_k_d": bool(j_below_both),
@@ -3352,13 +3369,13 @@ def _simultaneous_fusion(indicators: dict, config: dict | None = None) -> dict:
     )
     candle_alignment = float(trigger_gate.get("candle_alignment", 0.0) or 0.0)
     flow_alignment = float(trigger_gate.get("flow_alignment", 0.0) or 0.0)
-    trigger_quality = (
-        float(np.clip(
-            0.70 + 0.15 * min(max(candle_alignment, 0.0) / 100.0, 1.0)
-            + 0.15 * min(max(flow_alignment, 0.0), 1.0),
-            0.0, 1.0
-        )) if direction_sign else 0.0
-    )
+    trigger_components = {
+        "rsi_kdj": 1.0 if direction_sign and trigger_gate.get("rsi_kdj_cross_passed") and trigger_gate.get("rsi_slope_passed") else 0.0,
+        "candle_strength": float(np.clip(candle_alignment / 40.0, 0.0, 1.0)) if direction_sign else 0.0,
+        "flow": float(np.clip(flow_alignment / 0.20, 0.0, 1.0)) if direction_sign else 0.0,
+    }
+    # Os três elementos são requisitos; a menor qualidade limita o gatilho.
+    trigger_quality = min(trigger_components.values()) if direction_sign else 0.0
 
     # Book e agentes não entram no cálculo enquanto não houver feeds reais conectados.
     w_context = max(0.0, float(config.get("w_context", 0.35)))
@@ -3386,6 +3403,16 @@ def _simultaneous_fusion(indicators: dict, config: dict | None = None) -> dict:
                 confidence -= 3
         confidence = int(np.clip(confidence, 0, 90))
 
+    is_reversal = bool(trigger_gate.get("exhaustion_reversal_confirmed"))
+    minimum_confluence = float(config.get(
+        "min_confluence_reversal" if is_reversal else "min_confluence_trend",
+        0.72 if is_reversal else 0.62
+    ))
+    confluence_passed = bool(direction_sign and confidence / 100.0 >= minimum_confluence)
+    raw_direction = direction
+    if not confluence_passed:
+        direction = "NEUTRO"
+
     active_modules = dict(indicators.get("strategy_modules") or {})
     module_names = [name for name, item in active_modules.items() if item.get("active")]
     fusion_direction = (
@@ -3406,6 +3433,10 @@ def _simultaneous_fusion(indicators: dict, config: dict | None = None) -> dict:
     }
     return {
         "direction": direction,
+        "raw_direction": raw_direction,
+        "confluence_passed": confluence_passed,
+        "minimum_confluence": minimum_confluence,
+        "trigger_components": trigger_components,
         "fusion_direction": fusion_direction,
         "trigger_gate": trigger_gate,
         "confidence": confidence,
@@ -3461,6 +3492,10 @@ def analyze_candles(candles: list[dict], config: dict | None = None) -> dict:
         "fusion_context_quality": fusion["context_quality"],
         "fusion_active_weights": fusion["active_weights"],
         "fusion_configured_weights": fusion["configured_weights"],
+        "fusion_context_group_weights": fusion["context_group_weights"],
+        "fusion_trigger_components": fusion["trigger_components"],
+        "fusion_confluence_passed": fusion["confluence_passed"],
+        "fusion_minimum_confluence": fusion["minimum_confluence"],
         "fusion_active_modules": fusion["active_modules"],
         "fusion_reason": fusion["reason"],
         "rsi_kdj_primary_trigger": fusion["trigger_gate"],
