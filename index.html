@@ -208,7 +208,7 @@ footer{color:#777f9e}
 <p class="small muted">Modelo ativo: contexto (estrutura, liquidez e pullback/Fibonacci) + gatilho (cruzamento J/K, inclinação RSI, força do candle e fluxo). Book e agentes ficam fora do cálculo até existir fonte real. O limite de perda diária só poderá bloquear sinais quando houver P&amp;L confirmado. WIN/WDO ainda precisa chegar por POST /api/b3/tick.</p>
 </section>
 
-<section class="card s4"><h2>Conexão da API</h2><label class="small muted" for="apiBase">ENDEREÇO BASE DA API</label><input id="apiBase" placeholder="Deixe vazio para usar este domínio"><div class="actions" style="margin-top:10px"><button id="saveApi">Aplicar endereço</button></div><p class="small muted">Rotas utilizadas: /api/b3/status, /api/b3/signals e /api/b3/stream.</p><div class="notice">A chave de ingestão não é solicitada nem exibida neste painel. Configure B3_INGEST_KEY somente no ambiente seguro do servidor e no adaptador autorizado.</div><div class="small muted" style="margin-top:12px"><b>Contrato para o fornecedor:</b> POST /api/b3/tick (um negócio) ou POST /api/b3/tick/batch (até 500 negócios), cabeçalho X-B3-Ingest-Key e JSON com symbol, price, volume, exchange_ts_ms e source. Consulte <code>/api/b3/integration</code> para o esquema e exemplos. Os exemplos são apenas estrutura, não preços reais.</div></section>
+<section class="card s4"><h2>Conexão da API</h2><label class="small muted" for="apiBase">ENDEREÇO BASE DA API</label><input id="apiBase" placeholder="Deixe vazio para usar este domínio"><div class="actions" style="margin-top:10px"><button id="saveApi">Aplicar endereço</button></div><p class="small muted">Rotas utilizadas: /api/b3/status, /api/b3/signals e /api/b3/stream.</p><div class="notice">A chave de ingestão não é solicitada nem exibida neste painel. Configure B3_INGEST_KEY somente no ambiente seguro do servidor e no adaptador autorizado.</div><div class="small muted" style="margin-top:12px"><b>Contrato para o fornecedor:</b> POST /api/b3/tick (um negócio) ou POST /api/b3/tick/batch (até 500 negócios), cabeçalho X-B3-Ingest-Key e JSON com symbol, price, volume, exchange_ts_ms e source. Consulte <code>/api/b3/integration</code> para o esquema e exemplos. Os exemplos são apenas estrutura, não preços reais.</div><div id="cedroStatus" class="notice warn" style="margin-top:10px">Adaptador Cedro instalado no backend. Ativação depende de credenciais e permissão RealTime no Render.</div><p class="small muted">Integração nativa Cedro Crystal: configure no Render CEDRO_FEED_ENABLED=true, CEDRO_USER, CEDRO_PASSWORD, CEDRO_SYMBOLS (contratos vigentes, separados por vírgula) e CEDRO_ACTIVE_REALTIME=true. O conector assina GQT (fita de negócios) e encaminha ticks reais ao mesmo validador M1. Não coloque usuário, senha ou chaves neste painel.</p></section>
 <section class="card s8"><h2>Contratos monitorados</h2><div id="symbols"><div class="empty">Aguardando ticks autorizados de WIN ou WDO.</div></div></section>
 <section class="card s12" id="btcPanel"><h2>Bitcoin • BTCUSDT | Estratégia Purple Signal</h2>
 <div class="stats">
@@ -337,6 +337,15 @@ async function loadStatus() {
   $('latency').textContent = fresh.length ? Math.round(Math.min(...fresh.map(item => item.feed_latency_ms ?? item.age_ms ?? 0))) + ' ms' : '—';
   $('feedNotice').textContent = data.feed_note || 'Estado do feed atualizado.';
   $('feedNotice').className = 'notice ' + (fresh.length ? 'ok' : 'warn');
+  const cedro = data.cedro || {};
+  const cedroNode = $('cedroStatus');
+  if (cedroNode) {
+    const label = cedro.status || 'não informado';
+    const details = cedro.note || cedro.last_error || 'Aguardando configuração.';
+    cedroNode.textContent = 'CEDRO • ' + label.toUpperCase() + ' • ' + details +
+      (cedro.ticks_forwarded ? ' • ticks encaminhados: ' + cedro.ticks_forwarded : '');
+    cedroNode.className = 'notice ' + (cedro.connected ? 'ok' : 'warn');
+  }
   renderSymbols(data.symbols || {});
 }
 function renderSymbols(items) {
