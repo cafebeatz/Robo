@@ -140,6 +140,13 @@ footer{color:#777f9e}
 
 .config-group-title{grid-column:1/-1;margin-top:9px;padding:9px 11px;border-left:3px solid var(--purple);border-radius:7px;background:rgba(125,105,220,.09);color:#c8c2ff;font-size:10px;font-weight:900;letter-spacing:.13em;text-transform:uppercase}
 .config-grid input:disabled{opacity:.48;cursor:not-allowed}
+.signal-chart-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:12px}
+.signal-chart-card{border:1px solid rgba(130,137,193,.22);border-radius:12px;padding:13px;background:rgba(8,13,27,.72);min-width:0}
+.signal-chart-head{display:flex;justify-content:space-between;gap:8px;align-items:center;margin-bottom:8px;font-size:12px}
+.signal-chart{display:block;width:100%;height:270px}
+.signal-levels{display:flex;flex-wrap:wrap;gap:7px 13px;color:var(--muted);font-size:10px;margin-top:8px}
+.signal-levels b{color:var(--text)}
+@media(max-width:850px){.signal-chart-grid{grid-template-columns:1fr}}
 .strategy-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:14px}
 .strategy-readout{min-width:0;padding:12px 13px;border:1px solid rgba(130,137,193,.2);border-radius:11px;background:linear-gradient(145deg,rgba(9,14,29,.72),rgba(25,25,49,.55))}
 .strategy-readout b{display:block;color:#a9e9f4;font-size:9px;font-weight:900;letter-spacing:.13em}
@@ -235,7 +242,9 @@ footer{color:#777f9e}
  <section class="card s12"><h2>Gráfico BTC — entrada, stop e alvos Fibonacci</h2><div class="stats" style="grid-template-columns:repeat(4,1fr)"><div class="stat"><b id="btcEntry">—</b><span>ENTRADA</span></div><div class="stat"><b id="btcStop">—</b><span>TAKE LOSS</span></div><div class="stat"><b id="btcTp1">—</b><span>TAKE PROFIT 1</span></div><div class="stat"><b id="btcTp2">—</b><span>TAKE PROFIT 2</span></div></div><div style="height:280px;margin-top:12px"><canvas id="btcLevelsChart" style="width:100%;height:100%"></canvas></div><div class="small muted" id="btcSignalReason">O gráfico só apresenta níveis quando existe sinal consolidado.</div></section>
 </div>
 </section>
+<section class="card s12"><h2>Gráficos individuais • Bitcoin</h2><div id="btcSignalCharts" class="signal-chart-grid"><div class="empty">Aguardando sinais BTC.</div></div></section>
 <section class="card s12"><h2>Sinais Bitcoin — estratégia consolidada</h2><div class="tablewrap"><table><thead><tr><th>HORÁRIO</th><th>DIREÇÃO</th><th>ENTRADA</th><th>STOP LOSS</th><th>ALVO 1</th><th>ALVO 2</th><th>CONFIANÇA</th><th>TEMPO DO SINAL (PAPER)</th><th>AGRESSOR</th></tr></thead><tbody id="btcSignals"><tr><td colspan="9" class="empty">Aguardando análise BTC.</td></tr></tbody></table></div></section>
+<section class="card s12"><h2>Gráficos individuais • WIN / WDO</h2><div id="b3SignalCharts" class="signal-chart-grid"><div class="empty">Aguardando sinais B3.</div></div></section>
 <section class="card s12"><h2>Sinais B3 recentes</h2><div class="tablewrap"><table><thead><tr><th>HORÁRIO DO FEED</th><th>CONTRATO</th><th>DIREÇÃO</th><th>ENTRADA</th><th>STOP</th><th>ALVO</th><th>RISCO (PTS)</th><th>RELAÇÃO R/R</th><th>ORIGEM</th></tr></thead><tbody id="signals"><tr><td colspan="9" class="empty">Nenhum sinal recebido.</td></tr></tbody></table></div></section>
 <section class="card s12" id="strategyPanel">
 <h2>Leitura da estratégia • Contexto + gatilho</h2>
@@ -381,6 +390,42 @@ function renderStrategy(signal) {
   ].join("");
 }
 
+
+function renderSignalCandleChart(canvas, signal) {
+  const ctx=canvas.getContext('2d'), rect=canvas.getBoundingClientRect(), dpr=window.devicePixelRatio||1;
+  canvas.width=Math.max(1,Math.floor(rect.width*dpr)); canvas.height=Math.max(1,Math.floor(rect.height*dpr)); ctx.setTransform(dpr,0,0,dpr,0,0);
+  const w=rect.width,h=rect.height; ctx.clearRect(0,0,w,h);
+  const all=(signal.candle_history||[]).filter(c=>Number.isFinite(Number(c.open))&&Number.isFinite(Number(c.high))&&Number.isFinite(Number(c.low))&&Number.isFinite(Number(c.close)));
+  if(!all.length){ctx.fillStyle='#9da4c2';ctx.font='12px system-ui';ctx.fillText('Histórico de candles indisponível para este sinal.',12,24);return;}
+  const entry=Number(signal.entry), levels=[
+    ['TAKE PROFIT 1',Number(signal.take_profit),'#52e0b0'],
+    ['TAKE PROFIT 2',Number(signal.take_profit_2),'#58d9ed'],
+    ['TAKE PROFIT 3',Number(signal.take_profit_3),'#a995ff'],
+    ['ENTRADA',entry,'#f1f0ff'],['TAKE LOSS',Number(signal.stop_loss),'#ff718c']
+  ].filter(x=>Number.isFinite(x[1]));
+  const vals=all.flatMap(c=>[Number(c.high),Number(c.low)]).concat(levels.map(x=>x[1]));
+  let lo=Math.min(...vals),hi=Math.max(...vals); const pad=Math.max((hi-lo)*.08,Math.abs(hi)*.00005,0.000001);lo-=pad;hi+=pad;
+  const left=12,right=w-12,top=12,bottom=h-26,plotH=bottom-top;
+  const y=v=>bottom-(v-lo)/(hi-lo)*plotH;
+  ctx.font='10px system-ui';ctx.textAlign='left';
+  for(let k=0;k<=4;k++){const yy=top+plotH*k/4;ctx.strokeStyle='rgba(130,137,193,.16)';ctx.beginPath();ctx.moveTo(left,yy);ctx.lineTo(right,yy);ctx.stroke();ctx.fillStyle='#8993b4';ctx.fillText(fmt(hi-(hi-lo)*k/4,2),left+2,yy-3);}
+  const plotLeft=58,plotRight=w-12,step=(plotRight-plotLeft)/all.length,cw=Math.max(2,Math.min(9,step*.62));
+  all.forEach((c,i)=>{const x=plotLeft+i*step+step/2,o=y(Number(c.open)),cl=y(Number(c.close)),hh=y(Number(c.high)),ll=y(Number(c.low)),up=Number(c.close)>=Number(c.open);
+    ctx.strokeStyle=up?'#52e0b0':'#ff718c';ctx.fillStyle=ctx.strokeStyle;ctx.lineWidth=1;
+    ctx.beginPath();ctx.moveTo(x,hh);ctx.lineTo(x,ll);ctx.stroke();
+    const body=Math.max(1,Math.abs(cl-o));ctx.fillRect(x-cw/2,Math.min(o,cl),cw,body);
+  });
+  levels.forEach(([label,v,color])=>{const yy=y(v);ctx.strokeStyle=color;ctx.lineWidth=1.25;ctx.setLineDash(label==='ENTRADA'?[5,3]:[3,3]);ctx.beginPath();ctx.moveTo(plotLeft,yy);ctx.lineTo(plotRight,yy);ctx.stroke();ctx.setLineDash([]);ctx.fillStyle=color;ctx.textAlign='right';ctx.fillText(label+' '+fmt(v,2),plotRight-2,Math.max(10,yy-4));});
+  const signalTime=Number(signal.signal_candle_time||signal.candle_id/1000),idx=all.findIndex(c=>Number(c.time||c.open_time/1000)===signalTime);
+  if(idx>=0){const x=plotLeft+idx*step+step/2;ctx.strokeStyle='#ffc56b';ctx.setLineDash([4,4]);ctx.beginPath();ctx.moveTo(x,top);ctx.lineTo(x,bottom);ctx.stroke();ctx.setLineDash([]);ctx.fillStyle='#ffc56b';ctx.textAlign='left';ctx.fillText('SINAL',Math.min(x+4,plotRight-35),top+10);}
+  ctx.fillStyle='#9da4c2';ctx.textAlign='left';ctx.fillText('Candles reais • sinal marcado em amarelo',plotLeft,bottom+17);
+}
+function renderSignalChartCards(targetId, items, market) {
+  const root=$(targetId);
+  if(!items.length){root.innerHTML='<div class="empty">Nenhum sinal '+market+' recebido.</div>';return;}
+  root.innerHTML=items.slice(0,12).map((s,i)=>'<article class="signal-chart-card"><div class="signal-chart-head"><b>'+esc(s.symbol||market)+' • '+esc(s.direction)+'</b><span class="'+(s.direction==='COMPRA'?'buy':'sell')+'">'+esc(s.timestamp?new Date(s.timestamp).toLocaleString('pt-BR'):s.exchange_ts?new Date(s.exchange_ts).toLocaleString('pt-BR'):'SINAL')+'</span></div><canvas class="signal-chart" data-chart-market="'+market+'" data-chart-index="'+i+'"></canvas><div class="signal-levels"><span>Entrada <b>'+fmt(s.entry,2)+'</b></span><span>Stop <b>'+fmt(s.stop_loss,2)+'</b></span><span>TP1 <b>'+fmt(s.take_profit,2)+'</b></span><span>TP2 <b>'+fmt(s.take_profit_2,2)+'</b></span><span>TP3 <b>'+fmt(s.take_profit_3,2)+'</b></span></div></article>').join('');
+  root.querySelectorAll('canvas.signal-chart').forEach((canvas,i)=>renderSignalCandleChart(canvas,items[i]));
+}
 async function loadSignals() {
   const response = await fetch(endpoint('/api/b3/signals?limit=50'), {cache:'no-store'});
   if (!response.ok) throw new Error('Sinais B3 HTTP ' + response.status);
@@ -392,6 +437,7 @@ async function loadSignals() {
     return;
   }
   renderStrategy(items[0]);
+  renderSignalChartCards('b3SignalCharts',items,'B3');
   $('signals').innerHTML = items.map(signal =>
     '<tr><td>' + esc(signal.exchange_ts ? new Date(signal.exchange_ts).toLocaleTimeString('pt-BR') : '—') +
     '</td><td><b>' + esc(signal.symbol) + '</b></td><td class="' +
@@ -478,6 +524,7 @@ async function loadBtc() {
     '. Lado agressor inferido dos negócios executados; book representa ordens disponíveis, não identidade dos operadores.';
   $('btcNotice').className='notice '+(data.status==='live'?'ok':'warn');
   const items=signalData.items||[];
+  renderSignalChartCards('btcSignalCharts',items,'BTC');
   $('btcSignals').innerHTML=items.length?items.map(s=>'<tr><td>'+esc(s.timestamp?new Date(s.timestamp).toLocaleString('pt-BR'):'—')+'</td><td class="'+(s.direction==='COMPRA'?'buy':'sell')+'">'+esc(s.direction)+'</td><td>'+fmt(s.entry,2)+'</td><td>'+fmt(s.stop_loss,2)+'</td><td>'+fmt(s.take_profit,2)+'</td><td>'+fmt(s.take_profit_2,2)+'</td><td>'+esc(s.confidence??'—')+'%</td><td>'+esc(s.time_in_trade_label||'—')+'</td><td>'+esc(s.aggressor||'—')+'</td></tr>').join(''):'<tr><td colspan="9" class="empty">Nenhum sinal consolidado confirmado.</td></tr>';
 }
 
