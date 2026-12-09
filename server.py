@@ -326,17 +326,34 @@ async def b3_status():
             "processing_ms": tick.get("processing_ms"),
         }
 
+    fresh_symbols = [symbol for symbol, item in feed.items() if item["fresh"]]
+    key_configured = bool(os.getenv("B3_INGEST_KEY"))
+    feed_active = bool(fresh_symbols)
+    if feed_active:
+        feed_note = "Feed B3 recebendo cotações recentes: " + ", ".join(fresh_symbols)
+    elif key_configured:
+        feed_note = (
+            "Chave de ingestão configurada, mas nenhum tick recente chegou. "
+            "Conecte o coletor do seu fornecedor autorizado ao POST /api/b3/tick."
+        )
+    else:
+        feed_note = (
+            "Feed B3 não configurado. Cadastre B3_INGEST_KEY no Render e conecte "
+            "um fornecedor autorizado ao POST /api/b3/tick. Nenhum preço é inventado."
+        )
+
     return {
         "market": "B3",
         "mode": "PAPER_ONLY",
         "orders_enabled": False,
-        "feed_configured": bool(os.getenv("B3_INGEST_KEY")),
-        "feed_note": (
-            "Sem feed conectado: nenhum preço é inventado. "
-            "Envie ticks de um provedor autorizado."
-        ),
+        "feed_configured": key_configured,
+        "feed_active": feed_active,
+        "feed_status": "LIVE" if feed_active else "WAITING_FOR_PROVIDER",
+        "feed_note": feed_note,
         "max_tick_age_ms": MAX_TICK_AGE_MS,
         "symbols": feed,
+        "symbols_count": len(feed),
+        "fresh_symbols": fresh_symbols,
         "ticks_received": ingested,
         "ticks_rejected": rejected,
         "signals_count": len(signals),
