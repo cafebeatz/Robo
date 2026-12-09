@@ -64,9 +64,9 @@ ACCESS_MIN = 60 * 24  # 24h
 app = FastAPI(title="Purple Signal Analyst")
 @app.get("/")
 def index():
-    from fastapi.responses import RedirectResponse
+    from fastapi.responses import FileResponse
 
-    return RedirectResponse(url="/api/")
+    return FileResponse(ROOT_DIR / "index.html", media_type="text/html")
 api = APIRouter(prefix="/api")
 
 
