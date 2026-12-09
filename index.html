@@ -30,17 +30,124 @@ footer{max-width:1440px;margin:0 auto;padding:0 26px 28px;color:var(--muted);fon
 .config-actions{display:flex;align-items:end;gap:10px;flex-wrap:wrap}.config-actions label{min-width:240px;flex:1}
 @media(max-width:850px){.config-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:560px){.config-grid{grid-template-columns:1fr}.config-actions button{width:100%}}
-\n</style>
+
+
+/* B3 RADAR — identidade visual atualizada */
+:root{
+ --bg:#080914;--panel:#111426;--panel2:#171b31;--line:#292c4b;
+ --cyan:#58d9ed;--green:#52e0b0;--red:#ff718c;--amber:#f4c875;
+ --purple:#9b82ff;--text:#f1f0ff;--muted:#9da4c2;
+}
+body{
+ background:
+  radial-gradient(ellipse at 12% -10%,rgba(126,91,255,.22),transparent 38%),
+  radial-gradient(ellipse at 90% 18%,rgba(45,191,220,.10),transparent 32%),
+  #080914;
+ color:var(--text);
+}
+header{
+ background:rgba(9,10,24,.88);border-bottom:1px solid rgba(155,130,255,.25);
+ box-shadow:0 8px 30px rgba(0,0,0,.22)
+}
+.logo{
+ color:#fff;background:linear-gradient(145deg,#a18aff,#5c55c7 58%,#2cb9cf);
+ box-shadow:0 0 26px rgba(139,116,255,.32);font-weight:950
+}
+.brand{letter-spacing:.16em}.brand small{color:#a995ff}
+.top .pill{background:rgba(21,23,43,.75);border-color:#303452}
+.dot.on{background:var(--green);box-shadow:0 0 12px var(--green)}
+main{padding-top:30px}
+.hero{
+ padding:24px 25px;border:1px solid rgba(155,130,255,.25);border-radius:18px;
+ background:linear-gradient(110deg,rgba(93,75,177,.18),rgba(19,29,53,.74) 58%,rgba(27,122,147,.13));
+ box-shadow:0 16px 40px rgba(0,0,0,.18);position:relative;overflow:hidden
+}
+.hero:after{
+ content:"";position:absolute;width:230px;height:230px;right:7%;top:-150px;
+ border:1px solid rgba(126,211,239,.16);border-radius:50%;
+ box-shadow:0 0 0 28px rgba(126,211,239,.025),0 0 0 58px rgba(126,211,239,.02)
+}
+.eyebrow{color:#a995ff}
+.hero h1{letter-spacing:-.035em;font-size:clamp(27px,3.5vw,39px)}
+.hero p{max-width:660px}
+button{
+ background:linear-gradient(135deg,#262447,#17263b);border-color:#3a3b65;
+ transition:transform .16s ease,border-color .16s ease,filter .16s ease
+}
+button:hover{border-color:var(--purple);filter:brightness(1.15);transform:translateY(-1px)}
+#refresh{background:linear-gradient(120deg,#7964e8,#397eaf);border:0;color:#fff}
+.card{
+ background:linear-gradient(150deg,rgba(22,25,47,.97),rgba(13,19,35,.98));
+ border:1px solid rgba(130,137,193,.19);border-radius:16px;
+ box-shadow:0 10px 28px rgba(0,0,0,.16);position:relative
+}
+.card h2{
+ color:#c7c2ff;letter-spacing:.14em;display:flex;align-items:center;gap:9px
+}
+.card h2:before{
+ content:"";width:3px;height:13px;border-radius:3px;
+ background:linear-gradient(var(--purple),var(--cyan));display:inline-block
+}
+.stat{
+ background:linear-gradient(145deg,rgba(31,35,64,.9),rgba(13,23,41,.9));
+ border:1px solid rgba(120,132,195,.17);border-radius:12px;min-height:83px
+}
+.stat b{font-size:clamp(20px,2vw,27px);letter-spacing:-.03em}
+.stat span{color:#a4abc9;letter-spacing:.13em}
+#mode{color:var(--cyan)}#signalCount{color:var(--purple)}
+#tickCount{color:var(--green)}#latency{color:var(--amber)}
+.notice{
+ border-radius:11px;background:rgba(80,62,29,.2);border-color:rgba(244,200,117,.28)
+}
+.notice.ok{background:rgba(42,143,111,.12);border-color:rgba(82,224,176,.28)}
+.notice.bad{background:rgba(150,48,75,.14);border-color:rgba(255,113,140,.3)}
+.notice.warn{background:rgba(108,81,34,.14);border-color:rgba(244,200,117,.27)}
+table th{color:#a9a6d4;text-transform:uppercase;font-size:10px;letter-spacing:.1em}
+table td{border-bottom-color:rgba(125,137,188,.13)}
+tbody tr:hover{background:rgba(133,115,255,.06)}
+.tag{border-color:#45436d}
+input,select{
+ background:#0b1020!important;border-color:#343858!important;color:#f1f0ff!important;
+ outline:none;transition:border-color .15s ease,box-shadow .15s ease
+}
+input:focus,select:focus{border-color:var(--purple)!important;box-shadow:0 0 0 3px rgba(155,130,255,.12)}
+.config-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.config-grid label{font-size:10px;letter-spacing:.025em}
+.config-grid input,.config-grid select{min-height:39px}
+.config-flags{
+ padding:13px 14px;border:1px solid rgba(130,137,193,.17);
+ border-radius:11px;background:rgba(9,14,29,.58)
+}
+.config-actions{padding-top:2px}
+.config-actions button{min-height:41px}
+#mesaConfig{overflow:hidden}
+#mesaConfig:after{
+ content:"MESA B3  /  CONFIG";position:absolute;right:18px;top:17px;
+ font-size:9px;letter-spacing:.16em;color:rgba(169,149,255,.42);font-weight:800
+}
+#btcPanel .card{background:linear-gradient(145deg,rgba(20,28,50,.96),rgba(12,21,37,.98))}
+#btcLevelsChart{filter:drop-shadow(0 0 8px rgba(88,217,237,.08))}
+footer{color:#777f9e}
+@media(max-width:850px){.config-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:560px){
+ header{height:64px}.brand{font-size:12px}.logo{width:35px;height:35px}
+ .hero{padding:19px}.hero:after{right:-100px}
+ .config-grid{grid-template-columns:1fr}
+ .stats{gap:8px}.stat{padding:11px}
+ #mesaConfig:after{display:none}
+}
+
+</style>
 </head>
 <body>
 <header><div class="brand"><div class="logo">B3</div><div>B3 RADAR<small>ANÁLISE DE MERCADO • WIN / WDO / BTC</small></div></div><div class="top"><span class="pill"><i class="dot" id="apiDot"></i><span id="apiState">API aguardando</span></span><span class="pill" id="streamState">STREAM OFFLINE</span></div></header>
 <main>
-<div class="hero"><div><div class="eyebrow">BOLSA BRASILEIRA • DADOS DE MERCADO</div><h1>Painel de análise B3</h1><p>Monitoramento de contratos futuros, fluxo de ticks e sinais técnicos em modo paper.</p></div><div class="actions"><button id="refresh">Atualizar dados</button><button id="reconnect">Reconectar stream</button></div></div>
+<div class="hero"><div><div class="eyebrow">B3 FUTUROS • INTELIGÊNCIA DE MERCADO</div><h1>Radar de mercado</h1><p>Monitoramento de contratos futuros, fluxo de ticks e sinais técnicos em modo paper.</p></div><div class="actions"><button id="refresh">Atualizar dados</button><button id="reconnect">Reconectar stream</button></div></div>
 <div class="grid">
-<section class="card s12"><h2>Estado do mercado</h2><div class="stats"><div class="stat"><b id="mode">—</b><span>MODO DE OPERAÇÃO</span></div><div class="stat"><b id="tickCount">0</b><span>TICKS RECEBIDOS</span></div><div class="stat"><b id="signalCount">0</b><span>SINAIS GERADOS</span></div><div class="stat"><b id="latency">—</b><span>LATÊNCIA DO FEED</span></div></div><div id="feedNotice" class="notice">Consultando estado do feed B3…</div></section>
+<section class="card s12"><h2>Pulso do mercado • Monitoramento ao vivo</h2><div class="stats"><div class="stat"><b id="mode">—</b><span>MODO DE OPERAÇÃO</span></div><div class="stat"><b id="tickCount">0</b><span>TICKS RECEBIDOS</span></div><div class="stat"><b id="signalCount">0</b><span>SINAIS GERADOS</span></div><div class="stat"><b id="latency">—</b><span>LATÊNCIA DO FEED</span></div></div><div id="feedNotice" class="notice">Consultando estado do feed B3…</div></section>
 
 <section class="card s12" id="mesaConfig">
-<h2>Configurações sincronizadas • Mesa B3</h2>
+<h2>Central de parâmetros • Mesa B3</h2>
 <p class="small muted">Parâmetros compatíveis com StrategyConfig do projeto Base44. Salvar envia os parâmetros para esta instância do B3 Radar.</p>
 <div class="config-grid">
 <label>Contrato principal<input id="cfg_symbol" value="WINZ26" maxlength="8"></label>
@@ -84,7 +191,8 @@ footer{max-width:1440px;margin:0 auto;padding:0 26px 28px;color:var(--muted);fon
 <div id="configNotice" class="notice warn">Carregando configurações…</div>
 <p class="small muted">Limitações atuais: book e agentes ainda não têm fontes reais conectadas; pesos e limites RSI/KDJ são armazenados, mas ainda não alteram strategy.py. O limite de perda diária é apenas cadastrado porque não há P&amp;L confirmado de ordens. A fonte escolhida não cria automaticamente um feed de ticks: WIN/WDO ainda precisa chegar por POST /api/b3/tick.</p>
 </section>
-\n<section class="card s4"><h2>Conexão da API</h2><label class="small muted" for="apiBase">ENDEREÇO BASE DA API</label><input id="apiBase" placeholder="Deixe vazio para usar este domínio"><div class="actions" style="margin-top:10px"><button id="saveApi">Aplicar endereço</button></div><p class="small muted">Rotas utilizadas: /api/b3/status, /api/b3/signals e /api/b3/stream.</p><div class="notice">A chave de ingestão não é solicitada nem exibida neste painel. Configure B3_INGEST_KEY somente no ambiente seguro do servidor e no adaptador autorizado.</div></section>
+
+<section class="card s4"><h2>Conexão da API</h2><label class="small muted" for="apiBase">ENDEREÇO BASE DA API</label><input id="apiBase" placeholder="Deixe vazio para usar este domínio"><div class="actions" style="margin-top:10px"><button id="saveApi">Aplicar endereço</button></div><p class="small muted">Rotas utilizadas: /api/b3/status, /api/b3/signals e /api/b3/stream.</p><div class="notice">A chave de ingestão não é solicitada nem exibida neste painel. Configure B3_INGEST_KEY somente no ambiente seguro do servidor e no adaptador autorizado.</div></section>
 <section class="card s8"><h2>Contratos monitorados</h2><div id="symbols"><div class="empty">Aguardando ticks autorizados de WIN ou WDO.</div></div></section>
 <section class="card s12" id="btcPanel"><h2>Bitcoin • BTCUSDT | Estratégia Purple Signal</h2>
 <div class="stats">
@@ -177,7 +285,8 @@ async function saveConfig() {
   $("configNotice").className="notice ok";
   refresh();
 }
-\nasync function loadStatus() {
+
+async function loadStatus() {
   const response = await fetch(endpoint('/api/b3/status'), {cache:'no-store'});
   if (!response.ok) throw new Error('B3 HTTP ' + response.status);
   const data = await response.json();
@@ -338,7 +447,9 @@ function connectStream() {
     $('streamState').textContent = 'STREAM INDISPONÍVEL';
   }
 }
-$('saveConfig').onclick = () => saveConfig().catch(error => { $('configNotice').textContent=error.message; $('configNotice').className='notice bad'; });\n$('reloadConfig').onclick = () => loadConfig().catch(error => { $('configNotice').textContent=error.message; $('configNotice').className='notice bad'; });\n$('saveApi').onclick = () => {
+$('saveConfig').onclick = () => saveConfig().catch(error => { $('configNotice').textContent=error.message; $('configNotice').className='notice bad'; });
+$('reloadConfig').onclick = () => loadConfig().catch(error => { $('configNotice').textContent=error.message; $('configNotice').className='notice bad'; });
+$('saveApi').onclick = () => {
   localStorage.setItem('b3_api_base', base());
   refresh();
   connectStream();
