@@ -8,7 +8,7 @@ import time
 from collections import defaultdict, deque
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Optional
+from typing import List, Optional
 
 from fastapi import FastAPI, Header, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse
@@ -227,6 +227,10 @@ class TickIn(BaseModel):
     volume: float = Field(default=0, ge=0)
     exchange_ts_ms: int = Field(gt=0)
     source: str = Field(min_length=2, max_length=80)
+
+
+class TickBatchIn(BaseModel):
+    ticks: List[TickIn] = Field(min_length=1, max_length=500)
 
 
 def _iso(ms: int) -> str:
@@ -532,6 +536,58 @@ async def ingest_tick(payload: TickIn, x_b3_ingest_key: str | None = Header(defa
 
 
 
+@app.post("/api/b3/tick/batch")
+async def ingest_tick_batch(payload: TickBatchIn, x_b3_ingest_key: str | None = Header(default=None)):
+    """Recebe lotes do adaptador do fornecedor sem relaxar a autenticação/validação por tick."""
+    accepted = 0
+    rejected_items = []
+    for index, item in enumerate(payload.ticks):
+        try:
+            await ingest_tick(item, x_b3_ingest_key)
+            accepted += 1
+        except HTTPException as exc:
+            rejected_items.append({"index": index, "status": exc.status_code, "detail": exc.detail})
+    return {
+        "accepted": accepted,
+        "rejected": len(rejected_items),
+        "received": len(payload.ticks),
+        "errors": rejected_items[:50],
+    }
+
+
+@app.get("/api/b3/integration")
+async def b3_integration_guide():
+    return {
+        "status": "ready_for_authorized_provider",
+        "single_tick_endpoint": "/api/b3/tick",
+        "batch_endpoint": "/api/b3/tick/batch",
+        "method": "POST",
+        "required_header": "X-B3-Ingest-Key",
+        "content_type": "application/json",
+        "required_fields": {
+            "symbol": "WIN ou WDO + vencimento (ex.: WINZ26, WDOZ26)",
+            "price": "preço real do negócio",
+            "volume": "volume negociado no tick (0 se o fornecedor não disponibilizar)",
+            "exchange_ts_ms": "timestamp da bolsa em Unix milliseconds (Unix seconds também é aceito)",
+            "source": "nome identificável do fornecedor/adaptador",
+        },
+        "example": {
+            "symbol": "WINZ26",
+            "price": 130000.0,
+            "volume": 1,
+            "exchange_ts_ms": 1796846400000,
+            "source": "nome-do-fornecedor",
+        },
+        "batch_example": {"ticks": [{
+            "symbol": "WINZ26", "price": 130000.0, "volume": 1,
+            "exchange_ts_ms": 1796846400000, "source": "nome-do-fornecedor"
+        }]},
+        "max_batch_size": 500,
+        "max_tick_age_ms": MAX_TICK_AGE_MS,
+        "note": "Exemplos são apenas formato de integração, não cotações reais. Não usar candles sintéticos.",
+    }
+
+
 @app.get("/api/b3/config")
 async def get_b3_config():
     return {
@@ -596,7 +652,8 @@ async def b3_status():
         "market": "B3", "mode": "PAPER_ONLY", "orders_enabled": False,
         "feed_configured": configured, "feed_active": bool(fresh),
         "feed_status": "LIVE" if fresh else "WAITING_FOR_PROVIDER", "feed_note": note,
-        "ingest_endpoint": "/api/b3/tick", "required_header": "X-B3-Ingest-Key",
+        "ingest_endpoint": "/api/b3/tick", "batch_ingest_endpoint": "/api/b3/tick/batch",
+        "integration_guide": "/api/b3/integration", "required_header": "X-B3-Ingest-Key",
         "timestamp_unit": "Unix milliseconds; segundos também são normalizados",
         "max_tick_age_ms": MAX_TICK_AGE_MS, "symbols": feed,
         "symbols_count": len(feed), "fresh_symbols": fresh, "ticks_received": ingested,
