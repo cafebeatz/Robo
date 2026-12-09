@@ -3118,20 +3118,15 @@ def _price_action_primary_gate(indicators: dict, config: dict | None = None) -> 
     j_turning_up_previous = j_prev > j_prev2 and j_prev2 <= j_prev3
     j_turning_down_previous = j_prev < j_prev2 and j_prev2 >= j_prev3
 
-    # Uma reversão abaixo/acima de 50 só é liberada depois de mais uma vela fechada.
+    # A estratégia não usa tendência nem reversão central por RSI>50/<50.
+    # A confirmação é feita pelo cruzamento J/K, força do candle e fluxo.
     candle_direction = str(indicators.get("candle_strength_direction", "NEUTRO")).upper()
     buyer_strength = float(indicators.get("buyer_strength_score", 0.0) or 0.0)
     seller_strength = float(indicators.get("seller_strength_score", 0.0) or 0.0)
     candle_call_confirmed = candle_direction == "CALL" and buyer_strength >= seller_strength + 12
     candle_put_confirmed = candle_direction == "PUT" and seller_strength >= buyer_strength + 12
-    central_reversal_call = bool(
-        rsi_value < 50 and rsi_direction == "UP" and rsi_was_rising
-        and j_turning_up_previous and j > j_prev and candle_call_confirmed
-    )
-    central_reversal_put = bool(
-        rsi_value > 50 and rsi_direction == "DOWN" and rsi_was_falling
-        and j_turning_down_previous and j < j_prev and candle_put_confirmed
-    )
+    central_reversal_call = False
+    central_reversal_put = False
 
     # Exaustão permanece ativa por até 12 velas após o RSI tocar 80+/20-.
     # A entrada só dispara quando RSI vira e J cruza K na direção contrária.
@@ -3142,15 +3137,15 @@ def _price_action_primary_gate(indicators: dict, config: dict | None = None) -> 
     overbought_exhaustion = bool(
         indicators.get("exhaustion_overbought_recent", False)
         or indicators.get("exhaustion_overbought", False)
-        or rsi_value >= rsi_high or j >= j_high
+        or rsi_value >= rsi_high or j >= j_high or k >= float(config.get("k_high", 80))
     )
     oversold_exhaustion = bool(
         indicators.get("exhaustion_oversold_recent", False)
         or indicators.get("exhaustion_oversold", False)
-        or rsi_value <= rsi_low or j <= j_low
+        or rsi_value <= rsi_low or j <= j_low or k <= float(config.get("k_low", 20))
     )
-    overbought_age = 0 if (rsi_value >= rsi_high or j >= j_high) else int(indicators.get("exhaustion_overbought_age", -1))
-    oversold_age = 0 if (rsi_value <= rsi_low or j <= j_low) else int(indicators.get("exhaustion_oversold_age", -1))
+    overbought_age = 0 if (rsi_value >= rsi_high or j >= j_high or k >= float(config.get("k_high", 80))) else int(indicators.get("exhaustion_overbought_age", -1))
+    oversold_age = 0 if (rsi_value <= rsi_low or j <= j_low or k <= float(config.get("k_low", 20))) else int(indicators.get("exhaustion_oversold_age", -1))
     exhaustion_put = bool(
         overbought_exhaustion and 0 <= overbought_age < 12
         and rsi_direction == "DOWN" and j_cross_down
@@ -3160,45 +3155,43 @@ def _price_action_primary_gate(indicators: dict, config: dict | None = None) -> 
         and rsi_direction == "UP" and j_cross_up
     )
 
-    # Regra principal em toda a faixa: RSI acima de 50 + J acima de K e D = CALL;
-    # RSI abaixo de 50 + J abaixo de K e D = PUT.
-    directional_call = bool(rsi_value > 50.0 and j_above_both)
-    directional_put = bool(rsi_value < 50.0 and j_below_both)
-
-    # Virada contra a direção vigente exige confirmação de uma vela fechada.
-    reversal_call_wait = bool(rsi_value < 50.0 and j_turning_up_previous and not central_reversal_call)
-    reversal_put_wait = bool(rsi_value > 50.0 and j_turning_down_previous and not central_reversal_put)
+    # O gatilho direcional é o cruzamento J/K acompanhado da inclinação do RSI.
+    # Exaustão só define o contexto de reversão; não dispara entrada sozinha.
+    directional_call = bool(rsi_direction == "UP" and j_cross_up)
+    directional_put = bool(rsi_direction == "DOWN" and j_cross_down)
+    reversal_call_wait = False
+    reversal_put_wait = False
 
     selected = (
         "PUT" if exhaustion_put else
         "CALL" if exhaustion_call else
-        "CALL" if central_reversal_call else
-        "PUT" if central_reversal_put else
-        "NEUTRO" if reversal_call_wait or reversal_put_wait else
         "CALL" if directional_call else
         "PUT" if directional_put else
         "NEUTRO"
     )
     mode = (
-        "RSI_KDJ_EXHAUSTION_80_85" if exhaustion_put else
-        "RSI_KDJ_EXHAUSTION_10_20" if exhaustion_call else
-        "RSI_BELOW_50_REVERSAL_ONE_CANDLE" if central_reversal_call else
-        "RSI_ABOVE_50_REVERSAL_ONE_CANDLE" if central_reversal_put else
-        "RSI_ABOVE_50_J_ABOVE_K_D" if directional_call and selected == "CALL" else
-        "RSI_BELOW_50_J_BELOW_K_D" if directional_put and selected == "PUT" else
-        "WAITING_RSI_KDJ"
+        "RSI_KDJ_EXHAUSTION_PUT" if exhaustion_put else
+        "RSI_KDJ_EXHAUSTION_CALL" if exhaustion_call else
+        "RSI_KDJ_CROSS_UP" if directional_call else
+        "RSI_KDJ_CROSS_DOWN" if directional_put else
+        "WAITING_RSI_KDJ_CROSS"
     )
 
-    # Fluxo contrário muito intenso bloqueia; fluxo/estrutura/médias não escolhem direção.
+    # A confirmação exige força do candle E fluxo estimado/real alinhados ao sinal.
     market_flow = float(indicators.get("market_flow", 0.0) or 0.0)
     candle_flow = float(indicators.get("candle_flow", 0.0) or 0.0)
     sign = 1.0 if selected == "CALL" else -1.0 if selected == "PUT" else 0.0
-    strong_opposing_flow = bool(
-        selected != "NEUTRO"
-        and not (exhaustion_put or exhaustion_call)
-        and sign * market_flow <= -0.12 and sign * candle_flow <= -0.12
+    flow_alignment = sign * (0.5 * market_flow + 0.5 * candle_flow) if sign else 0.0
+    candle_alignment = sign * (buyer_strength - seller_strength) if sign else 0.0
+    candle_confirmation = bool(
+        selected != "NEUTRO" and candle_direction == selected and candle_alignment >= 12
     )
-    passed = selected in {"CALL", "PUT"} and not strong_opposing_flow
+    flow_confirmation = bool(selected != "NEUTRO" and flow_alignment >= 0.05)
+    strong_opposing_flow = bool(selected != "NEUTRO" and flow_alignment <= -0.12)
+    passed = bool(
+        selected in {"CALL", "PUT"} and candle_confirmation
+        and flow_confirmation and not strong_opposing_flow
+    )
     direction = selected if passed else "NEUTRO"
 
     # Força da vela e volume são referências de confirmação/confiabilidade;
@@ -3231,14 +3224,12 @@ def _price_action_primary_gate(indicators: dict, config: dict | None = None) -> 
     volume_reference_source = "REAL_VOLUME" if volume_available else "OHLC_ESTIMATED"
 
     reason = (
-        "RSI_KDJ_EXHAUSTION_CONFIRMED" if passed and (exhaustion_put or exhaustion_call) else
-        "RSI_KDJ_REVERSAL_CONFIRMED_AFTER_CLOSED_CANDLE" if passed and (central_reversal_call or central_reversal_put) else
-        "RSI_ABOVE_50_J_ABOVE_K_D_CONFIRMED" if passed and directional_call else
-        "RSI_BELOW_50_J_BELOW_K_D_CONFIRMED" if passed and directional_put else
-        "BLOCKED_BY_STRONG_OPPOSING_FLOW" if strong_opposing_flow else
-        "WAITING_ONE_CLOSED_CANDLE_FOR_REVERSAL" if (
-            reversal_call_wait or reversal_put_wait
-        ) else "WAITING_RSI_KDJ_ALIGNMENT"
+        "RSI_KDJ_EXHAUSTION_CROSS_CANDLE_FLOW_CONFIRMED" if passed and (exhaustion_put or exhaustion_call) else
+        "RSI_KDJ_CROSS_CANDLE_FLOW_CONFIRMED" if passed and (directional_call or directional_put) else
+        "BLOCKED_BY_OPPOSING_FLOW" if strong_opposing_flow else
+        "WAITING_CANDLE_STRENGTH_CONFIRMATION" if selected != "NEUTRO" and not candle_confirmation else
+        "WAITING_FLOW_CONFIRMATION" if selected != "NEUTRO" and not flow_confirmation else
+        "WAITING_RSI_KDJ_CROSS"
     )
 
     call_score = 4.0 if direction == "CALL" else 0.0
@@ -3277,11 +3268,12 @@ def _price_action_primary_gate(indicators: dict, config: dict | None = None) -> 
         "rsi_oversold_exhaustion": oversold_exhaustion,
         "exhaustion_priority": "REVERSAL_SELL_PRIORITY" if overbought_exhaustion else "REVERSAL_BUY_PRIORITY" if oversold_exhaustion else "NORMAL",
         "exhaustion_reversal_confirmed": bool(exhaustion_put or exhaustion_call),
-        "central_reversal_waiting_one_candle": bool(
-            (rsi_value < 50 and j_turning_up_previous and not central_reversal_call)
-            or (rsi_value > 50 and j_turning_down_previous and not central_reversal_put)
-        ),
-        "central_reversal_candle_confirmed": bool(central_reversal_call or central_reversal_put),
+        "central_reversal_waiting_one_candle": False,
+        "central_reversal_candle_confirmed": False,
+        "candle_confirmation_passed": candle_confirmation,
+        "flow_confirmation_passed": flow_confirmation,
+        "flow_alignment": round(flow_alignment, 3),
+        "candle_alignment": round(candle_alignment, 1),
         "rsi": round(rsi_value, 2), "kdj_k": round(k, 2), "kdj_d": round(d, 2), "kdj_j": round(j, 2),
         "kdj_j_crossed_up": bool(j_cross_up), "kdj_j_crossed_down": bool(j_cross_down),
         "kdj_j_above_k_d": bool(j_above_both), "kdj_j_below_k_d": bool(j_below_both),
@@ -3289,8 +3281,8 @@ def _price_action_primary_gate(indicators: dict, config: dict | None = None) -> 
         "directional_scores": {"CALL": call_score, "PUT": put_score},
         "directional_confirmations": {"CALL": confirmations if direction == "CALL" else 0, "PUT": confirmations if direction == "PUT" else 0},
         "directional_evidence": {
-            "CALL": ["RSI_KDJ_EXHAUSTION" if exhaustion_call else "RSI_ABOVE_50_J_ABOVE_K_D" if directional_call else "RSI_KDJ_ONE_CANDLE_REVERSAL" if central_reversal_call else "RSI_UP_J_CROSS"],
-            "PUT": ["RSI_KDJ_EXHAUSTION" if exhaustion_put else "RSI_BELOW_50_J_BELOW_K_D" if directional_put else "RSI_KDJ_ONE_CANDLE_REVERSAL" if central_reversal_put else "RSI_DOWN_J_BELOW_K_D"],
+            "CALL": ["RSI_KDJ_EXHAUSTION" if exhaustion_call else "RSI_UP_J_CROSS"],
+            "PUT": ["RSI_KDJ_EXHAUSTION" if exhaustion_put else "RSI_DOWN_J_CROSS"],
         },
         "score_margin": 4.0 if passed else 0.0, "context_count": confirmations,
         "minimum_score": 2.75, "minimum_confirmations": 2,
@@ -3299,7 +3291,9 @@ def _price_action_primary_gate(indicators: dict, config: dict | None = None) -> 
 
 
 def _simultaneous_fusion(indicators: dict, config: dict | None = None) -> dict:
-    """Funde leituras paralelas em um único escore contínuo, sem votação."""
+    """Confluência B3 Signal Pro adaptada: contexto + gatilho; sem duplicar indicadores."""
+    config = config or {}
+
     def sign_direction(value: object) -> float:
         direction = str(value or "NEUTRO").upper()
         return 1.0 if direction == "CALL" else -1.0 if direction == "PUT" else 0.0
@@ -3307,9 +3301,6 @@ def _simultaneous_fusion(indicators: dict, config: dict | None = None) -> dict:
     def mean_available(values: list[float]) -> float:
         usable = [float(v) for v in values if np.isfinite(v)]
         return float(np.mean(usable)) if usable else 0.0
-
-    trend_component = sign_direction(indicators.get("trend_direction"))
-    trend = trend_component
 
     bos_name = str(indicators.get("bos_choch", "")).upper()
     bos_component = (
@@ -3322,22 +3313,11 @@ def _simultaneous_fusion(indicators: dict, config: dict | None = None) -> dict:
         sign_direction(indicators.get("price_action_direction")),
         bos_component,
     ])
-
-    # Sweep, OB e FVG são tratados como uma família de contexto de liquidez/zona.
     liquidity = mean_available([
         sign_direction(indicators.get("liquidity_sweep_direction")),
         sign_direction(indicators.get("order_block_direction")),
         sign_direction(indicators.get("fvg_direction")),
     ])
-
-    flow_pressure = float(np.clip(
-        float(indicators.get("flow_pressure", 0.0) or 0.0), -1.0, 1.0
-    ))
-    buyer = float(indicators.get("buyer_strength_score", 0.0) or 0.0)
-    seller = float(indicators.get("seller_strength_score", 0.0) or 0.0)
-    candle_pressure = float(np.clip((buyer - seller) / 100.0, -1.0, 1.0))
-    flow = float(np.clip(0.70 * flow_pressure + 0.30 * candle_pressure, -1.0, 1.0))
-
     pullback_values = []
     if indicators.get("pullback_detected"):
         pullback_values.append(sign_direction(indicators.get("pullback_direction")))
@@ -3348,96 +3328,95 @@ def _simultaneous_fusion(indicators: dict, config: dict | None = None) -> dict:
         pullback_values.append(mean_reversion)
     pullback = mean_available(pullback_values)
 
-    weights = {
-        "trend_slope_context": 0.17,
-        "market_structure_bos_smc": 0.18,
-        "liquidity_sweep_ob_fvg": 0.13,
-        "flow_and_candle_pressure": 0.14,
-        "pullback_fibonacci_reversal": 0.09,
+    # Contexto reúne estrutura, liquidez e pullback/Fibonacci já existentes no Purple Signal.
+    context_group_weights = {
+        "market_structure_bos_smc": 0.45,
+        "liquidity_sweep_ob_fvg": 0.30,
+        "pullback_fibonacci_reversal": 0.25,
     }
     groups = {
-        "trend_slope_context": trend,
         "market_structure_bos_smc": structure,
         "liquidity_sweep_ob_fvg": liquidity,
-        "flow_and_candle_pressure": flow,
         "pullback_fibonacci_reversal": pullback,
     }
+    context_score = float(sum(
+        groups[name] * context_group_weights[name] for name in context_group_weights
+    ))
+    context_score = float(np.clip(context_score, -1.0, 1.0))
 
-    # A fusão avalia somente contexto, estrutura, liquidez, fluxo e pullback. RSI+KDJ ficam exclusivos no gatilho.
-    score = float(sum(groups[name] * weights[name] for name in weights) / sum(weights.values()))
-    score = float(np.clip(score, -1.0, 1.0))
-    threshold = 0.16
-    fusion_direction = "CALL" if score >= threshold else "PUT" if score <= -threshold else "NEUTRO"
     trigger_gate = _price_action_primary_gate(indicators, config)
-    # Price action, fluxo, vela anterior, volume e contexto de nível formam o gatilho principal.
-    direction = (
-        trigger_gate.get("direction", "NEUTRO")
-        if trigger_gate.get("passed")
-        else "NEUTRO"
+    direction = trigger_gate.get("direction", "NEUTRO") if trigger_gate.get("passed") else "NEUTRO"
+    direction_sign = sign_direction(direction)
+    context_quality = (
+        float(np.clip((1.0 + direction_sign * context_score) / 2.0, 0.0, 1.0))
+        if direction_sign else 0.0
+    )
+    candle_alignment = float(trigger_gate.get("candle_alignment", 0.0) or 0.0)
+    flow_alignment = float(trigger_gate.get("flow_alignment", 0.0) or 0.0)
+    trigger_quality = (
+        float(np.clip(
+            0.70 + 0.15 * min(max(candle_alignment, 0.0) / 100.0, 1.0)
+            + 0.15 * min(max(flow_alignment, 0.0), 1.0),
+            0.0, 1.0
+        )) if direction_sign else 0.0
     )
 
+    # Book e agentes não entram no cálculo enquanto não houver feeds reais conectados.
+    w_context = max(0.0, float(config.get("w_context", 0.35)))
+    w_trigger = max(0.0, float(config.get("w_trigger", 0.30)))
+    active_weight = w_context + w_trigger
+    if active_weight <= 0:
+        w_context, w_trigger, active_weight = 0.35, 0.30, 0.65
     confidence = 0
-    # Médias móveis não participam da direção nem da confiança.
-    ema_confirmation_bonus = 0
-    if direction in ("CALL", "PUT"):
-        previous_strength = float(trigger_gate.get("previous_candle_strength", 0.0) or 0.0)
-        flow_strength = float(indicators.get("flow_strength", 0.0) or 0.0)
-        directional_score = float(
-            (trigger_gate.get("directional_scores") or {}).get(direction, 0.0) or 0.0
-        )
-        independent_confirmations = int(
-            (trigger_gate.get("directional_confirmations") or {}).get(direction, 0) or 0
-        )
-        # Confiança é um índice heurístico de confluência, não probabilidade de ganho.
+    if direction_sign:
         confidence = int(round(
-            48.0
-            + min(directional_score, 7.0) * 4.0
-            + min(independent_confirmations, 4) * 1.5
-            + min(previous_strength, 40.0) * 0.05
-            + min(flow_strength, 40.0) * 0.05
+            100.0 * (
+                (w_context * context_quality + w_trigger * trigger_quality)
+                / active_weight
+            )
         ))
-        if trigger_gate.get("rsi_kdj_confirmation"):
-            confidence += 5
-        # Vela e volume ajustam a confiança, mas não substituem nem anulam RSI+KDJ.
-        if trigger_gate.get("candle_reference_confirmed"):
-            confidence += 3
-        elif trigger_gate.get("candle_strength_balance", 0.0) <= -15:
-            confidence -= 2
-        if trigger_gate.get("volume_reference_confirmed"):
-            confidence += 3
-        elif trigger_gate.get("volume_available"):
-            confidence -= 1
-        if trigger_gate.get("structure_confirmation"):
-            confidence += 3
-        # Peso adicional relevante para reversões confirmadas em extremos RSI.
         if trigger_gate.get("exhaustion_reversal_confirmed"):
-            confidence += 12
-        if bool(indicators.get("volatility_too_low")):
+            confidence += 4
+        if indicators.get("volatility_too_low"):
             confidence -= 3
-        if bool(indicators.get("volatility_spike")):
+        if indicators.get("volatility_spike"):
             confidence -= 5
-        if bool(indicators.get("absorption_detected")):
+        if indicators.get("absorption_detected"):
             absorption_side = str(indicators.get("candle_strength_direction", "NEUTRO"))
             if absorption_side not in ("NEUTRO", direction):
-                confidence -= 4
+                confidence -= 3
         confidence = int(np.clip(confidence, 0, 90))
 
     active_modules = dict(indicators.get("strategy_modules") or {})
     module_names = [name for name, item in active_modules.items() if item.get("active")]
+    fusion_direction = (
+        "CALL" if context_score >= 0.16 else
+        "PUT" if context_score <= -0.16 else "NEUTRO"
+    )
+    active_weights = {
+        "context": round(w_context, 4),
+        "trigger": round(w_trigger, 4),
+        "book": 0.0,
+        "agents": 0.0,
+    }
     return {
         "direction": direction,
         "fusion_direction": fusion_direction,
         "trigger_gate": trigger_gate,
         "confidence": confidence,
-        "ema_confirmation_bonus": ema_confirmation_bonus,
-        "score": round(score, 4),
-        "threshold": threshold,
+        "score": round(context_score, 4),
+        "context_score": round(context_score, 4),
+        "trigger_score": round(trigger_quality, 4),
+        "context_quality": round(context_quality, 4),
+        "threshold": 0.16,
         "groups": {name: round(float(value), 4) for name, value in groups.items()},
-        "weights": weights,
+        "weights": active_weights,
+        "context_group_weights": context_group_weights,
+        "active_weights": active_weights,
         "active_modules": module_names,
         "reason": (
-            "FUSAO_SIMULTANEA_DIRECIONAL" if direction != "NEUTRO"
-            else "CONFLUENCIA_INSUFICIENTE_OU_CENARIO_MISTO"
+            "RSI_KDJ_TRIGGER_WITH_WEIGHTED_CONTEXT" if direction != "NEUTRO"
+            else trigger_gate.get("reason", "WAITING_PRIMARY_TRIGGER")
         ),
     }
 
@@ -3463,14 +3442,18 @@ def analyze_candles(candles: list[dict], config: dict | None = None) -> dict:
     fusion = _simultaneous_fusion(indicators, config)
     direction = fusion["direction"]
     indicators.update({
-        "strategy_version": "V17_RSI14_DIRECTION_KDJ933_CONFIRMATION",
-        "primary_strategy": "RSI14_DIRECTION_KDJ933_CONFIRMATION_ONLY",
+        "strategy_version": "V18_B3_CONTEXT_TRIGGER_RSI_KDJ_CROSS",
+        "primary_strategy": "RSI14_KDJ_JK_CROSS_WITH_CANDLE_FLOW_CONFIRMATION",
         "fusion_model": "CONTINUOUS_NORMALIZED_MULTI_GROUP",
         "fusion_mode": "SIMULTANEOUS_NO_VOTING_NO_FIXED_GATE",
         "fusion_score": fusion["score"],
         "fusion_threshold": fusion["threshold"],
         "fusion_group_scores": fusion["groups"],
         "fusion_group_weights": fusion["weights"],
+        "fusion_context_score": fusion["context_score"],
+        "fusion_trigger_score": fusion["trigger_score"],
+        "fusion_context_quality": fusion["context_quality"],
+        "fusion_active_weights": fusion["active_weights"],
         "fusion_active_modules": fusion["active_modules"],
         "fusion_reason": fusion["reason"],
         "rsi_kdj_primary_trigger": fusion["trigger_gate"],
@@ -3486,11 +3469,13 @@ def analyze_candles(candles: list[dict], config: dict | None = None) -> dict:
         "rsi_kdj_flow_gate_passed": bool(fusion["trigger_gate"].get("passed")),
         "rsi_kdj_flow_gate_reason": fusion["trigger_gate"].get("reason"),
         "entry_requires_rsi_direction_confirmation": True,
+        "entry_requires_j_k_cross": True,
+        "entry_requires_candle_strength_and_flow": True,
         "entry_requires_kdj_j_position": True,
-        "entry_requires_candle_strength": False,
-        "entry_requires_directional_volume": False,
-        "candle_strength_role": "CONFIRMATION_REFERENCE",
-        "volume_role": "CONFIRMATION_REFERENCE",
+        "entry_requires_candle_strength": True,
+        "entry_requires_directional_volume": True,
+        "candle_strength_role": "REQUIRED_TRIGGER_CONFIRMATION",
+        "volume_role": "REQUIRED_FLOW_CONFIRMATION",
         "candle_volume_affect_direction": False,
         "candle_volume_affect_confidence": True,
         "entry_flow_fallback": "OHLC_ESTIMATED_WHEN_FEED_VOLUME_UNAVAILABLE",
