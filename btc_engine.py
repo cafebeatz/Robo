@@ -210,29 +210,54 @@ async def collect_once():
     if price <= 0:
         raise ValueError("Preço BTC inválido")
 
-    if selected == "binance":
-        book_url = BINANCE + "/api/v3/depth?symbol=BTCUSDT&limit=5000"
-        trades_url = BINANCE + "/api/v3/aggTrades?symbol=BTCUSDT&limit=1000"
-    elif selected == "coinbase":
-        book_url = COINBASE + "/products/BTC-USD/book?level=2"
-        trades_url = COINBASE + "/products/BTC-USD/matches?limit=100"
-    else:
-        book_url = KRAKEN + "/Depth?pair=XBTUSD&count=500"
-        trades_url = KRAKEN + "/Trades?pair=XBTUSD"
-
-    book_raw, trades_raw = await asyncio.gather(_get(book_url), _get(trades_url), return_exceptions=True)
-    book = {}
-    aggressors = {}
-    if not isinstance(book_raw, Exception):
-        try:
-            book = _parse_book(selected, book_raw)
-        except Exception as exc:
-            book_raw = exc
-    if not isinstance(trades_raw, Exception):
-        try:
-            aggressors = _parse_trades(selected, trades_raw)
-        except Exception as exc:
-            trades_raw = exc
+    micro_urls = {
+        "binance": (
+            BINANCE + "/api/v3/depth?symbol=BTCUSDT&limit=100",
+            BINANCE + "/api/v3/aggTrades?symbol=BTCUSDT&limit=1000"
+        ),
+        "coinbase": (
+            COINBASE + "/products/BTC-USD/book?level=2",
+            COINBASE + "/products/BTC-USD/matches?limit=100"
+        ),
+        "kraken": (
+            KRAKEN + "/Depth?pair=XBTUSD&count=100",
+            KRAKEN + "/Trades?pair=XBTUSD"
+        )
+    }
+    # Book e tape têm fallback independente: uma falha/limite de uma exchange
+    # não deixa o painel sem microestrutura se outra fonte estiver disponível.
+    preference = [selected] + [x for x in ("binance", "coinbase", "kraken") if x != selected]
+    micro_tasks = [
+        _get(url)
+        for source in preference
+        for url in micro_urls[source]
+    ]
+    micro_results = await asyncio.gather(*micro_tasks, return_exceptions=True)
+    book, aggressors = {}, {}
+    book_source = trades_source = None
+    book_raw = trades_raw = RuntimeError("Nenhuma exchange forneceu microestrutura")
+    for idx, source in enumerate(preference):
+        raw = micro_results[idx * 2]
+        if not isinstance(raw, Exception):
+            try:
+                book = _parse_book(source, raw)
+                book_source, book_raw = source, raw
+                break
+            except Exception as exc:
+                book_raw = exc
+        else:
+            book_raw = raw
+    for idx, source in enumerate(preference):
+        raw = micro_results[idx * 2 + 1]
+        if not isinstance(raw, Exception):
+            try:
+                aggressors = _parse_trades(source, raw)
+                trades_source, trades_raw = source, raw
+                break
+            except Exception as exc:
+                trades_raw = exc
+        else:
+            trades_raw = raw
 
     analysis = analyze_candles(rows)
     indicators = analysis.get("indicators") or {}
@@ -276,7 +301,9 @@ async def collect_once():
     source_status.update({
         "price_and_candles": selected,
         "order_book": _status(book_raw),
-        "executed_trades": _status(trades_raw)
+        "order_book_source": book_source.upper() if book_source else None,
+        "executed_trades": _status(trades_raw),
+        "executed_trades_source": trades_source.upper() if trades_source else None
     })
     state.update({
         "status": "live", "last_update": datetime.now(timezone.utc).isoformat(),
@@ -295,7 +322,8 @@ async def collect_once():
             "swing_high": indicators.get("last_swing_high"),
             "swing_low": indicators.get("last_swing_low")
         },
-        "book": book, "aggressors": aggressors,
+        "book": book, "book_source": book_source.upper() if book_source else None,
+        "aggressors": aggressors, "trades_source": trades_source.upper() if trades_source else None,
         "book_opposes_strategy": bool(book_opposes),
         "tape_opposes_strategy": bool(tape_opposes),
         "signals_count": len(signals),
