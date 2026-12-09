@@ -27,7 +27,7 @@ from starlette.middleware.cors import CORSMiddleware
 ROOT_DIR = Path(__file__).resolve().parent
 
 # Configurações B3
-MAX_TICK_AGE_MS = int(os.getenv("B3_MAX_TICK_AGE_MS", "2000"))
+MAX_TICK_AGE_MS = int(os.getenv("B3_MAX_TICK_AGE_MS", "10000"))
 LOOKBACK = 20
 ATR_PERIOD = 14
 STOP_ATR = float(os.getenv("B3_STOP_ATR", "1.2"))
@@ -253,7 +253,14 @@ async def ingest_tick(
 
     started = time.perf_counter_ns()
     received_ms = time.time_ns() // 1_000_000
-    age = received_ms - payload.exchange_ts_ms
+
+    # Alguns adaptadores enviam Unix timestamp em segundos, apesar do campo
+    # exchange_ts_ms. Normaliza segundos para milissegundos antes da validação.
+    exchange_ts_ms = int(payload.exchange_ts_ms)
+    if exchange_ts_ms < 100_000_000_000:
+        exchange_ts_ms *= 1000
+
+    age = received_ms - exchange_ts_ms
     if age < -500 or age > MAX_TICK_AGE_MS:
         rejected += 1
         raise HTTPException(
@@ -262,7 +269,7 @@ async def ingest_tick(
         )
 
     previous = last_tick.get(symbol)
-    if previous and payload.exchange_ts_ms < previous["exchange_ts_ms"]:
+    if previous and exchange_ts_ms < previous["exchange_ts_ms"]:
         rejected += 1
         raise HTTPException(status_code=409, detail="Tick fora de ordem.")
 
@@ -270,7 +277,7 @@ async def ingest_tick(
         "symbol": symbol,
         "price": payload.price,
         "volume": payload.volume,
-        "exchange_ts_ms": payload.exchange_ts_ms,
+        "exchange_ts_ms": exchange_ts_ms,
         "received_ts_ms": received_ms,
         "feed_latency_ms": max(0, age),
         "source": payload.source,
@@ -350,6 +357,9 @@ async def b3_status():
         "feed_active": feed_active,
         "feed_status": "LIVE" if feed_active else "WAITING_FOR_PROVIDER",
         "feed_note": feed_note,
+        "ingest_endpoint": "/api/b3/tick",
+        "required_header": "X-B3-Ingest-Key",
+        "timestamp_unit": "Unix milliseconds (seconds also normalized automatically)",
         "max_tick_age_ms": MAX_TICK_AGE_MS,
         "symbols": feed,
         "symbols_count": len(feed),
