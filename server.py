@@ -327,9 +327,15 @@ def _evaluate_closed_candle(symbol: str, closed_candle: dict) -> Optional[dict]:
     if direction == "COMPRA":
         fib_base = swing_high
         fib_targets = [fib_base + fib_span * x for x in (0.272, 0.618, 1.0)]
+        if fib_targets[0] <= entry:
+            risk_unit = max(entry - stop, atr)
+            fib_targets = [entry + risk_unit * x for x in (1.272, 1.618, 2.0)]
     else:
         fib_base = swing_low
         fib_targets = [fib_base - fib_span * x for x in (0.272, 0.618, 1.0)]
+        if fib_targets[0] >= entry:
+            risk_unit = max(stop - entry, atr)
+            fib_targets = [entry - risk_unit * x for x in (1.272, 1.618, 2.0)]
     stop = round(round(stop / tick_size) * tick_size, 8)
     fib_targets = [round(round(value / tick_size) * tick_size, 8) for value in fib_targets]
     target = fib_targets[0]
