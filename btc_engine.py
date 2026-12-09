@@ -20,6 +20,12 @@ signals = []
 last_evaluated_candle = None
 signal_ids = set()
 
+# Rastreamento por nível agregado do book público; não identifica ordens individuais.
+LARGE_ORDER_THRESHOLD_BTC = 50.0
+_previous_book_levels = {"BID": {}, "ASK": {}}
+large_order_events = []
+large_order_active = []
+
 
 def _request(url):
     req = Request(url, headers={"User-Agent": "B3-Radar-BTC/2.0"})
@@ -83,11 +89,69 @@ def _parse_book(source, raw):
     total = bid_qty + ask_qty
     return {
         "bids": bid_levels[:20], "asks": ask_levels[:20],
+        "_depth_bids": bid_levels, "_depth_asks": ask_levels,
         "bid_volume_btc": bid_qty, "ask_volume_btc": ask_qty,
         "imbalance": (bid_qty - ask_qty) / total if total else 0.0,
         "best_bid": bid_levels[0][0] if bid_levels else None,
         "best_ask": ask_levels[0][0] if ask_levels else None,
         "levels_read": min(100, len(bid_levels)), "levels_aggregated": min(100, len(ask_levels))
+    }
+
+
+def _track_large_orders(book, source):
+    """Compara snapshots do book e acompanha níveis agregados >= 50 BTC."""
+    global _previous_book_levels, large_order_events, large_order_active
+    now = datetime.now(timezone.utc).isoformat()
+    current = {
+        "BID": {f"{p:.2f}": float(q) for p, q in book.get("_depth_bids", [])},
+        "ASK": {f"{p:.2f}": float(q) for p, q in book.get("_depth_asks", [])}
+    }
+    active = []
+    changes = []
+    for side in ("BID", "ASK"):
+        previous = _previous_book_levels.get(side, {})
+        for price_key, qty in current[side].items():
+            old_qty = previous.get(price_key)
+            if qty >= LARGE_ORDER_THRESHOLD_BTC:
+                if old_qty is None or old_qty < LARGE_ORDER_THRESHOLD_BTC:
+                    status, delta = "DETECTADA", qty - (old_qty or 0.0)
+                elif abs(qty - old_qty) >= 0.01:
+                    status = "AUMENTOU" if qty > old_qty else "REDUZIU"
+                    delta = qty - old_qty
+                else:
+                    status, delta = "MANTIDA", 0.0
+                item = {
+                    "side": side, "price": float(price_key), "quantity_btc": round(qty, 6),
+                    "previous_quantity_btc": round(old_qty, 6) if old_qty is not None else None,
+                    "delta_btc": round(delta, 6), "status": status,
+                    "source": source.upper(), "last_seen": now
+                }
+                active.append(item)
+                if status != "MANTIDA":
+                    changes.append({**item, "timestamp": now})
+        for price_key, old_qty in previous.items():
+            if old_qty >= LARGE_ORDER_THRESHOLD_BTC and current[side].get(price_key, 0.0) < LARGE_ORDER_THRESHOLD_BTC:
+                changes.append({
+                    "side": side, "price": float(price_key),
+                    "quantity_btc": round(current[side].get(price_key, 0.0), 6),
+                    "previous_quantity_btc": round(old_qty, 6),
+                    "delta_btc": round(current[side].get(price_key, 0.0) - old_qty, 6),
+                    "status": "SAIU_DO_FILTRO_OU_NAO_VISIVEL",
+                    "source": source.upper(), "timestamp": now
+                })
+    _previous_book_levels = current
+    active.sort(key=lambda x: x["quantity_btc"], reverse=True)
+    large_order_active = active[:100]
+    if changes:
+        large_order_events = (changes + large_order_events)[:100]
+    return {
+        "threshold_btc": LARGE_ORDER_THRESHOLD_BTC,
+        "active": large_order_active,
+        "events": large_order_events[:30],
+        "active_count": len(large_order_active),
+        "events_count": len(large_order_events),
+        "last_scan": now,
+        "source": source.upper()
     }
 
 
@@ -298,6 +362,14 @@ async def collect_once():
                 signals.insert(0, signal)
                 del signals[50:]
 
+    large_orders = _track_large_orders(book, book_source) if book else {
+        "threshold_btc": LARGE_ORDER_THRESHOLD_BTC, "active": large_order_active,
+        "events": large_order_events[:30], "active_count": len(large_order_active),
+        "events_count": len(large_order_events), "last_scan": None, "source": None
+    }
+    book.pop("_depth_bids", None)
+    book.pop("_depth_asks", None)
+
     source_status.update({
         "price_and_candles": selected,
         "order_book": _status(book_raw),
@@ -323,6 +395,7 @@ async def collect_once():
             "swing_low": indicators.get("last_swing_low")
         },
         "book": book, "book_source": book_source.upper() if book_source else None,
+        "large_orders": large_orders,
         "aggressors": aggressors, "trades_source": trades_source.upper() if trades_source else None,
         "book_opposes_strategy": bool(book_opposes),
         "tape_opposes_strategy": bool(tape_opposes),
