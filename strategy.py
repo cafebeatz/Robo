@@ -3393,10 +3393,16 @@ def _simultaneous_fusion(indicators: dict, config: dict | None = None) -> dict:
         "PUT" if context_score <= -0.16 else "NEUTRO"
     )
     active_weights = {
-        "context": round(w_context, 4),
-        "trigger": round(w_trigger, 4),
+        "context": round(w_context / active_weight, 4),
+        "trigger": round(w_trigger / active_weight, 4),
         "book": 0.0,
         "agents": 0.0,
+    }
+    configured_weights = {
+        "context": round(w_context, 4),
+        "trigger": round(w_trigger, 4),
+        "book": round(float(config.get("w_book", 0.15)), 4),
+        "agents": round(float(config.get("w_agents", 0.20)), 4),
     }
     return {
         "direction": direction,
@@ -3412,6 +3418,7 @@ def _simultaneous_fusion(indicators: dict, config: dict | None = None) -> dict:
         "weights": active_weights,
         "context_group_weights": context_group_weights,
         "active_weights": active_weights,
+        "configured_weights": configured_weights,
         "active_modules": module_names,
         "reason": (
             "RSI_KDJ_TRIGGER_WITH_WEIGHTED_CONTEXT" if direction != "NEUTRO"
@@ -3453,6 +3460,7 @@ def analyze_candles(candles: list[dict], config: dict | None = None) -> dict:
         "fusion_trigger_score": fusion["trigger_score"],
         "fusion_context_quality": fusion["context_quality"],
         "fusion_active_weights": fusion["active_weights"],
+        "fusion_configured_weights": fusion["configured_weights"],
         "fusion_active_modules": fusion["active_modules"],
         "fusion_reason": fusion["reason"],
         "rsi_kdj_primary_trigger": fusion["trigger_gate"],
