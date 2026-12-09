@@ -667,10 +667,15 @@ async def b3_status():
                         "feed_latency_ms": tick["feed_latency_ms"]}
     fresh = [s for s, x in feed.items() if x["fresh"]]
     configured = bool(os.getenv("B3_INGEST_KEY"))
+    cedro_status = cedro_feed.get_status()
     if fresh:
         note = "Feed B3 recebendo ticks recentes: " + ", ".join(fresh)
+    elif cedro_status.get("status") in ("starting", "authenticating", "connected"):
+        note = "Adaptador Cedro: " + str(cedro_status.get("note") or "conectando.")
+    elif cedro_status.get("status") in ("missing_credentials", "error", "disconnected"):
+        note = "Adaptador Cedro: " + str(cedro_status.get("note") or cedro_status.get("last_error") or "verifique a conexão.")
     elif configured:
-        note = "Chave configurada; aguardando ticks reais do fornecedor no POST /api/b3/tick."
+        note = "Chave de ingestão configurada; aguardando feed intraday autorizado ou ativação do adaptador Cedro."
     else:
         note = "B3_INGEST_KEY ausente. Configure a chave no Render e conecte o feed autorizado."
     return {
@@ -685,7 +690,7 @@ async def b3_status():
         "ticks_rejected": rejected, "signals_count": len(signals),
         "strategy": "PURPLE_SIGNAL_GITHUB_MAIN",
         "strategy_version": "V18_B3_CONTEXT_TRIGGER_RSI_KDJ_CROSS",
-        "cedro": cedro_feed.get_status(),
+        "cedro": cedro_status,
         "auxiliary_providers": {"status_endpoint": "/api/b3/providers", "signals_enabled": False, "note": "Referências auxiliares não alimentam candles M1."},
         "config_endpoint": "/api/b3/config", "config_updated_at": b3_config_updated_at,
         "active_config": {"symbol": b3_config["symbol"], "feed_symbol": b3_config["feed_symbol"],
