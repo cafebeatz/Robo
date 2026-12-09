@@ -141,7 +141,8 @@ async def collect_once():
         wallets = updated_wallets
         last_wallet_update = time.time()
 
-    analysis = analyze_candles(df)
+    # A estratégia Purple Signal recebe uma lista de candles, não um DataFrame.
+    analysis = analyze_candles(rows)
     atr = float((df.high - df.low).tail(14).mean()) if len(df) >= 15 else 0.0
     direction = str(analysis.get("direction", "NEUTRO")).upper()
     candle_id = int(df.iloc[-1]["open_time"])
