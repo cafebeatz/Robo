@@ -3128,7 +3128,7 @@ def _price_action_primary_gate(indicators: dict, config: dict | None = None) -> 
     central_reversal_call = False
     central_reversal_put = False
 
-    # Exaustão permanece ativa por até 12 velas após o RSI tocar 80+/20-.
+    # Exaustão permanece ativa por até 12 velas após atingir os limites configurados de RSI/KDJ.
     # A entrada só dispara quando RSI vira e J cruza K na direção contrária.
     rsi_high = float(config.get("rsi_high", 70))
     rsi_low = float(config.get("rsi_low", 30))
@@ -3194,8 +3194,7 @@ def _price_action_primary_gate(indicators: dict, config: dict | None = None) -> 
     )
     direction = selected if passed else "NEUTRO"
 
-    # Força da vela e volume são referências de confirmação/confiabilidade;
-    # não substituem RSI+KDJ nem bloqueiam sozinhos um gatilho alinhado.
+    # Força da vela e fluxo são confirmações obrigatórias junto ao cruzamento RSI+KDJ.
     directional_sign = 1.0 if selected == "CALL" else -1.0 if selected == "PUT" else 0.0
     candle_strength_balance = buyer_strength - seller_strength
     aligned_candle_strength = (
@@ -3286,7 +3285,7 @@ def _price_action_primary_gate(indicators: dict, config: dict | None = None) -> 
         },
         "score_margin": 4.0 if passed else 0.0, "context_count": confirmations,
         "minimum_score": 2.75, "minimum_confirmations": 2,
-        "indicator_priority": ["RSI14_CONTEXT", "KDJ_J_CROSS_AND_POSITION", "CLOSED_CANDLE_REVERSAL_CONFIRMATION"],
+        "indicator_priority": ["RSI14_SLOPE", "KDJ_J_K_CROSS", "CANDLE_STRENGTH", "FLOW_ALIGNMENT", "EXHAUSTION_CONTEXT"],
     }
 
 
