@@ -13,6 +13,7 @@ from typing import Optional
 from fastapi import FastAPI, Header, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
+from pymongo import MongoClient
 from starlette.middleware.cors import CORSMiddleware
 
 from strategy import analyze_candles
@@ -45,7 +46,7 @@ rejected = 0
 
 
 # Configuração compatível com StrategyConfig do Mesa B3 (Base44).
-# Mantida em memória nesta instância; ver integração/persistência no endpoint GET.
+# Persistida em MongoDB para sobreviver a reinícios e novos deploys.
 B3_CONFIG_DEFAULTS = {
     "symbol": "WINZ26", "feed_source": "b3", "feed_symbol": "",
     "tick_size": 5, "point_value": 0.2, "risk_per_trade": 200,
@@ -60,6 +61,60 @@ B3_CONFIG_DEFAULTS = {
 }
 b3_config = dict(B3_CONFIG_DEFAULTS)
 b3_config_updated_at = None
+mongo_client = None
+b3_config_collection = None
+b3_config_persistence = {"enabled": False, "status": "not_configured"}
+
+
+def _connect_config_store():
+    global mongo_client, b3_config_collection, b3_config_persistence
+    mongo_url = os.getenv("MONGO_URL", "").strip()
+    db_name = os.getenv("DB_NAME", "").strip()
+    if not mongo_url or not db_name:
+        b3_config_persistence = {"enabled": False, "status": "missing_mongo_environment"}
+        return
+    try:
+        mongo_client = MongoClient(mongo_url, serverSelectionTimeoutMS=4000,
+                                   connectTimeoutMS=4000, socketTimeoutMS=4000)
+        mongo_client.admin.command("ping")
+        b3_config_collection = mongo_client[db_name][os.getenv("B3_CONFIG_COLLECTION", "settings")]
+        b3_config_persistence = {"enabled": True, "status": "connected"}
+    except Exception as exc:
+        b3_config_collection = None
+        b3_config_persistence = {"enabled": False, "status": "unavailable",
+                                 "error": type(exc).__name__}
+
+
+def _load_persisted_b3_config():
+    global b3_config, b3_config_updated_at
+    if b3_config_collection is None:
+        return
+    try:
+        doc = b3_config_collection.find_one({"_id": "b3_config"})
+        if doc and isinstance(doc.get("config"), dict):
+            b3_config = _clean_b3_config(doc["config"])
+            b3_config_updated_at = doc.get("updated_at")
+            b3_config_persistence.update({"enabled": True, "status": "connected"})
+    except Exception as exc:
+        b3_config_persistence.update({"enabled": False, "status": "read_error",
+                                      "error": type(exc).__name__})
+
+
+def _persist_b3_config(config: dict, updated_at: str):
+    if b3_config_collection is None:
+        raise HTTPException(status_code=503, detail="MongoDB indisponível: configuração não foi salva. Verifique MONGO_URL e DB_NAME no Render.")
+    try:
+        b3_config_collection.update_one(
+            {"_id": "b3_config"},
+            {"$set": {"config": config, "updated_at": updated_at,
+                      "updated_by": "b3_radar"}},
+            upsert=True,
+        )
+        b3_config_persistence.update({"enabled": True, "status": "connected"})
+    except Exception as exc:
+        b3_config_persistence.update({"enabled": False, "status": "write_error",
+                                      "error": type(exc).__name__})
+        raise HTTPException(status_code=503, detail="Falha ao persistir configuração no MongoDB: " + type(exc).__name__)
 
 
 class B3ConfigIn(BaseModel):
@@ -316,6 +371,8 @@ async def startup():
     global btc_collector_task, b3_provider_task
     if btc_collector_task is None or btc_collector_task.done():
         btc_collector_task = asyncio.create_task(run_btc_collector())
+    await asyncio.to_thread(_connect_config_store)
+    await asyncio.to_thread(_load_persisted_b3_config)
     if b3_provider_task is None or b3_provider_task.done():
         b3_provider_task = asyncio.create_task(run_b3_provider_collector())
 
@@ -436,8 +493,9 @@ async def get_b3_config():
             "agents_note": "Não há endpoint de agentes conectado nesta integração.",
             "daily_loss_enforcement": False,
             "daily_loss_note": "O Radar não recebe P&L confirmado de ordens; limite diário de perda não pode ser aplicado como resultado real.",
-            "persistent": False,
-            "persistence_note": "Configuração mantida na memória da instância; reinício/deploy restaura padrões."
+            "persistent": bool(b3_config_persistence.get("enabled")),
+            "persistence": dict(b3_config_persistence),
+            "persistence_note": "Configuração salva em MongoDB e recuperada no startup." if b3_config_persistence.get("enabled") else "MongoDB não conectado; salvamento bloqueado para evitar perda silenciosa."
         }
     }
 
@@ -448,10 +506,13 @@ async def update_b3_config(payload: B3ConfigIn, x_b3_config_key: str | None = He
     secret = os.getenv("B3_CONFIG_KEY", "").strip()
     if not secret or x_b3_config_key != secret:
         raise HTTPException(status_code=401, detail="Configure B3_CONFIG_KEY no Render e informe a chave no painel.")
-    b3_config = _clean_b3_config(payload.config)
-    b3_config_updated_at = datetime.now(timezone.utc).isoformat()
+    clean = _clean_b3_config(payload.config)
+    updated_at = datetime.now(timezone.utc).isoformat()
+    await asyncio.to_thread(_persist_b3_config, clean, updated_at)
+    b3_config = clean
+    b3_config_updated_at = updated_at
     await _broadcast({"type": "config", "updated_at": b3_config_updated_at})
-    return {"saved": True, "config": dict(b3_config), "updated_at": b3_config_updated_at}
+    return {"saved": True, "persistent": True, "config": dict(b3_config), "updated_at": b3_config_updated_at}
 
 
 @app.get("/api/b3/providers")
