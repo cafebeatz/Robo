@@ -42,6 +42,7 @@ footer{max-width:1440px;margin:0 auto;padding:0 26px 28px;color:var(--muted);fon
 <div class="feedline"><span class="muted">Estratégia Purple Signal</span><b id="btcDirection">—</b></div>
 <div class="feedline"><span class="muted">Zona Fibonacci</span><b id="btcFibZone">—</b></div>
 <div class="feedline"><span class="muted">Agressor dominante</span><b id="btcAggressor">—</b></div>
+<div class="feedline"><span class="muted">Origem do book / negócios</span><b id="btcMicroSources">—</b></div>
 <div class="notice" id="btcNotice">Carregando book, negócios executados e análise BTC…</div>
 <div class="grid" style="margin-top:14px">
  <section class="card s6"><h2>Livro de ofertas — 20 níveis</h2><div class="stats" style="grid-template-columns:repeat(2,1fr)"><div class="stat"><b id="btcBidVol">—</b><span>VOLUME BID BTC</span></div><div class="stat"><b id="btcAskVol">—</b><span>VOLUME ASK BTC</span></div></div><div class="tablewrap" style="margin-top:10px"><table><thead><tr><th>COMPRADORES (BID)</th><th>BTC</th><th>VENDEDORES (ASK)</th><th>BTC</th></tr></thead><tbody id="btcBookRows"><tr><td colspan="4" class="empty">Aguardando livro de ofertas.</td></tr></tbody></table></div></section>
@@ -49,7 +50,7 @@ footer{max-width:1440px;margin:0 auto;padding:0 26px 28px;color:var(--muted);fon
  <section class="card s12"><h2>Gráfico BTC — entrada, stop e alvos Fibonacci</h2><div class="stats" style="grid-template-columns:repeat(4,1fr)"><div class="stat"><b id="btcEntry">—</b><span>ENTRADA</span></div><div class="stat"><b id="btcStop">—</b><span>TAKE LOSS</span></div><div class="stat"><b id="btcTp1">—</b><span>TAKE PROFIT 1</span></div><div class="stat"><b id="btcTp2">—</b><span>TAKE PROFIT 2</span></div></div><div style="height:280px;margin-top:12px"><canvas id="btcLevelsChart" style="width:100%;height:100%"></canvas></div><div class="small muted" id="btcSignalReason">O gráfico só apresenta níveis quando existe sinal consolidado.</div></section>
 </div>
 </section>
-<section class="card s12"><h2>Sinais Bitcoin — estratégia consolidada</h2><div class="tablewrap"><table><thead><tr><th>HORÁRIO</th><th>DIREÇÃO</th><th>ENTRADA</th><th>STOP LOSS</th><th>ALVO 1</th><th>ALVO 2</th><th>CONFIANÇA</th><th>AGRESSOR</th></tr></thead><tbody id="btcSignals"><tr><td colspan="8" class="empty">Aguardando análise BTC.</td></tr></tbody></table></div></section>
+<section class="card s12"><h2>Sinais Bitcoin — estratégia consolidada</h2><div class="tablewrap"><table><thead><tr><th>HORÁRIO</th><th>DIREÇÃO</th><th>ENTRADA</th><th>STOP LOSS</th><th>ALVO 1</th><th>ALVO 2</th><th>CONFIANÇA</th><th>TEMPO DO SINAL (PAPER)</th><th>AGRESSOR</th></tr></thead><tbody id="btcSignals"><tr><td colspan="9" class="empty">Aguardando análise BTC.</td></tr></tbody></table></div></section>
 <section class="card s12"><h2>Sinais B3 recentes</h2><div class="tablewrap"><table><thead><tr><th>HORÁRIO DO FEED</th><th>CONTRATO</th><th>DIREÇÃO</th><th>ENTRADA</th><th>STOP</th><th>ALVO</th><th>RISCO (PTS)</th><th>RELAÇÃO R/R</th><th>ORIGEM</th></tr></thead><tbody id="signals"><tr><td colspan="9" class="empty">Nenhum sinal recebido.</td></tr></tbody></table></div></section>
 <section class="card s6"><h2>Parâmetros do analisador</h2><div class="feedline"><span class="muted">Período gráfico</span><b>M1</b></div><div class="feedline"><span class="muted">Rompimento</span><b>Máxima / mínima de 20 candles completos</b></div><div class="feedline"><span class="muted">Stop inicial</span><b>1,2 × ATR(14)</b></div><div class="feedline"><span class="muted">Alvo inicial</span><b>2,0 × ATR(14)</b></div><div class="feedline"><span class="muted">Contratos aceitos</span><b>WIN / WDO</b></div></section>
 <section class="card s6"><h2>Integridade e segurança</h2><div class="feedline"><span class="muted">Execução de ordens</span><b class="ok">DESABILITADA</b></div><div class="feedline"><span class="muted">Dados sintéticos</span><b>Não utilizados</b></div><div class="feedline"><span class="muted">Validação temporal</span><b>Até 10.000 ms (padrão)</b></div><div class="feedline"><span class="muted">Feed externo</span><b id="feedConfigured">Não confirmado</b></div><p class="small muted">O analisador não envia ordens, não conecta a corretoras e não substitui um fornecedor licenciado de market data.</p></section>
@@ -170,6 +171,7 @@ async function loadBtc() {
   $('btcDirection').textContent=(data.strategy_direction||'NEUTRO')+' • '+(data.strategy_confidence??0)+'%';
   $('btcFibZone').textContent=data.fibonacci?.zone||'—';
   $('btcAggressor').textContent=flow.dominant_aggressor||'—';
+  $('btcMicroSources').textContent=(data.book_source||'book indisponível')+' / '+(data.trades_source||'tape indisponível');
   $('btcBidVol').textContent=fmt(book.bid_volume_btc,4);
   $('btcAskVol').textContent=fmt(book.ask_volume_btc,4);
   $('btcBuyAgg').textContent=fmt(flow.aggressor_buy_btc,4);
@@ -193,7 +195,7 @@ async function loadBtc() {
     '. Lado agressor inferido dos negócios executados; book representa ordens disponíveis, não identidade dos operadores.';
   $('btcNotice').className='notice '+(data.status==='live'?'ok':'warn');
   const items=signalData.items||[];
-  $('btcSignals').innerHTML=items.length?items.map(s=>'<tr><td>'+esc(s.timestamp?new Date(s.timestamp).toLocaleString('pt-BR'):'—')+'</td><td class="'+(s.direction==='COMPRA'?'buy':'sell')+'">'+esc(s.direction)+'</td><td>'+fmt(s.entry,2)+'</td><td>'+fmt(s.stop_loss,2)+'</td><td>'+fmt(s.take_profit,2)+'</td><td>'+fmt(s.take_profit_2,2)+'</td><td>'+esc(s.confidence??'—')+'%</td><td>'+esc(s.aggressor||'—')+'</td></tr>').join(''):'<tr><td colspan="8" class="empty">Nenhum sinal consolidado confirmado.</td></tr>';
+  $('btcSignals').innerHTML=items.length?items.map(s=>'<tr><td>'+esc(s.timestamp?new Date(s.timestamp).toLocaleString('pt-BR'):'—')+'</td><td class="'+(s.direction==='COMPRA'?'buy':'sell')+'">'+esc(s.direction)+'</td><td>'+fmt(s.entry,2)+'</td><td>'+fmt(s.stop_loss,2)+'</td><td>'+fmt(s.take_profit,2)+'</td><td>'+fmt(s.take_profit_2,2)+'</td><td>'+esc(s.confidence??'—')+'%</td><td>'+esc(s.time_in_trade_label||'—')+'</td><td>'+esc(s.aggressor||'—')+'</td></tr>').join(''):'<tr><td colspan="9" class="empty">Nenhum sinal consolidado confirmado.</td></tr>';
 }
 
 async function refresh() {
