@@ -164,6 +164,14 @@ def _clean_b3_config(incoming: dict) -> dict:
     for key in ("book_imbalance", "agents_net"):
         if not -1 <= clean[key] <= 1:
             raise HTTPException(status_code=422, detail=f"Valor fora de -1 a 1: {key}.")
+    if clean["rsi_low"] >= clean["rsi_high"] or not (0 <= clean["rsi_low"] <= 100 and 0 <= clean["rsi_high"] <= 100):
+        raise HTTPException(status_code=422, detail="Limites de RSI inválidos: venda deve ser menor que compra, entre 0 e 100.")
+    if clean["k_low"] >= clean["k_high"] or not (0 <= clean["k_low"] <= 100 and 0 <= clean["k_high"] <= 100):
+        raise HTTPException(status_code=422, detail="Limites de K inválidos: venda deve ser menor que compra, entre 0 e 100.")
+    if clean["j_low"] >= clean["j_high"]:
+        raise HTTPException(status_code=422, detail="Limites de J inválidos: venda deve ser menor que compra.")
+    if clean["w_context"] + clean["w_trigger"] <= 0:
+        raise HTTPException(status_code=422, detail="A soma dos pesos ativos de contexto e gatilho deve ser maior que zero.")
     return clean
 
 
@@ -347,6 +355,11 @@ def _evaluate_closed_candle(symbol: str, closed_candle: dict) -> Optional[dict]:
         "fusion_group_scores": indicators.get("fusion_group_scores"),
         "fusion_group_weights": indicators.get("fusion_group_weights"),
         "fusion_active_weights": indicators.get("fusion_active_weights"),
+        "fusion_configured_weights": indicators.get("fusion_configured_weights"),
+        "fusion_context_group_weights": indicators.get("fusion_context_group_weights"),
+        "fusion_trigger_components": indicators.get("fusion_trigger_components"),
+        "confluence_passed": indicators.get("fusion_confluence_passed", False),
+        "minimum_confluence": indicators.get("fusion_minimum_confluence", min_confidence / 100.0),
         "rsi": indicators.get("rsi"), "rsi_direction": indicators.get("rsi_direction"),
         "kdj_k": indicators.get("kdj_k"), "kdj_d": indicators.get("kdj_d"), "kdj_j": indicators.get("kdj_j"),
         "kdj_j_crossed_up": trigger.get("kdj_j_crossed_up", False),
