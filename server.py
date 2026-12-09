@@ -210,7 +210,23 @@ async def btc_status():
 
 @app.get("/api/btc/signals")
 async def btc_recent_signals(limit: int = 50):
-    return {"items": btc_signals[:max(1, min(limit, 100))], "orders_enabled": False}
+    now = datetime.now(timezone.utc)
+    items = []
+    for signal in btc_signals[:max(1, min(limit, 100))]:
+        item = dict(signal)
+        try:
+            created = datetime.fromisoformat(str(item.get("timestamp", "")).replace("Z", "+00:00"))
+            elapsed = max(0, int((now - created).total_seconds()))
+            item["time_in_trade_seconds"] = elapsed
+            item["time_in_trade_label"] = (
+                f"{elapsed // 3600:02d}:{(elapsed % 3600) // 60:02d}:{elapsed % 60:02d}"
+            )
+        except (TypeError, ValueError):
+            item["time_in_trade_seconds"] = None
+            item["time_in_trade_label"] = "—"
+        item["duration_semantics"] = "TEMPO_DESDE_SINAL_PAPER_NAO_E_POSICAO_REAL"
+        items.append(item)
+    return {"items": items, "orders_enabled": False}
 
 
 @app.post("/api/b3/tick")
