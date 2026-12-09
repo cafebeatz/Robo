@@ -209,6 +209,19 @@ footer{color:#777f9e}
 <div class="notice" id="btcNotice">Carregando book, negócios executados e análise BTC…</div>
 <div class="grid" style="margin-top:14px">
  <section class="card s6"><h2>Livro de ofertas — 20 níveis</h2><div class="stats" style="grid-template-columns:repeat(2,1fr)"><div class="stat"><b id="btcBidVol">—</b><span>VOLUME BID BTC</span></div><div class="stat"><b id="btcAskVol">—</b><span>VOLUME ASK BTC</span></div></div><div class="tablewrap" style="margin-top:10px"><table><thead><tr><th>COMPRADORES (BID)</th><th>BTC</th><th>VENDEDORES (ASK)</th><th>BTC</th></tr></thead><tbody id="btcBookRows"><tr><td colspan="4" class="empty">Aguardando livro de ofertas.</td></tr></tbody></table></div></section>
+ <section class="card s12" id="btcWhaleTracker">
+  <h2>Rastreador de grandes ordens • ≥ 50 BTC</h2>
+  <div class="stats" style="grid-template-columns:repeat(3,1fr)">
+   <div class="stat"><b id="btcWhaleCount">—</b><span>NÍVEIS GRANDES ATIVOS</span></div>
+   <div class="stat"><b id="btcWhaleEvents">—</b><span>MUDANÇAS DETECTADAS</span></div>
+   <div class="stat"><b id="btcWhaleSource">—</b><span>FONTE DO BOOK</span></div>
+  </div>
+  <p class="small muted">Acompanhamento por nível agregado de preço e lado do book. Atualização a cada ciclo do coletor (aprox. 12 s). Não identifica a carteira ou a ordem individual.</p>
+  <div class="tablewrap"><table><thead><tr><th>LADO</th><th>PREÇO</th><th>VOLUME BTC</th><th>VARIAÇÃO</th><th>ESTADO</th><th>ÚLTIMA LEITURA</th></tr></thead><tbody id="btcWhaleRows"><tr><td colspan="6" class="empty">Aguardando snapshots do book.</td></tr></tbody></table></div>
+  <h2 style="margin-top:18px">Histórico de alterações</h2>
+  <div class="tablewrap"><table><thead><tr><th>HORÁRIO</th><th>LADO</th><th>PREÇO</th><th>VOLUME BTC</th><th>MUDANÇA</th></tr></thead><tbody id="btcWhaleEventsRows"><tr><td colspan="5" class="empty">Nenhuma alteração registrada ainda.</td></tr></tbody></table></div>
+  <div class="notice warn">“Saiu do filtro ou não visível” significa que o nível caiu abaixo de 50 BTC ou deixou de aparecer nos 100 níveis recebidos. Isso não prova cancelamento: a ordem pode ter sido executada, alterada ou estar fora da profundidade consultada.</div>
+ </section>
  <section class="card s6"><h2>Fluxo de negócios executados</h2><div class="stats" style="grid-template-columns:repeat(2,1fr)"><div class="stat"><b id="btcBuyAgg">—</b><span>AGRESSÃO COMPRADORA BTC</span></div><div class="stat"><b id="btcSellAgg">—</b><span>AGRESSÃO VENDEDORA BTC</span></div><div class="stat"><b id="btcDelta">—</b><span>DELTA BTC</span></div><div class="stat"><b id="btcSpeed">—</b><span>NEGÓCIOS / SEGUNDO</span></div></div><div class="feedline"><span class="muted">Janela observada</span><b id="btcFlowWindow">—</b></div><div class="feedline"><span class="muted">Último negócio há</span><b id="btcTradeAge">—</b></div><div class="tablewrap"><table><thead><tr><th>HORÁRIO</th><th>PREÇO</th><th>QTD BTC</th><th>AGRESSOR</th></tr></thead><tbody id="btcTrades"><tr><td colspan="4" class="empty">Aguardando negócios.</td></tr></tbody></table></div></section>
  <section class="card s12"><h2>Gráfico BTC — entrada, stop e alvos Fibonacci</h2><div class="stats" style="grid-template-columns:repeat(4,1fr)"><div class="stat"><b id="btcEntry">—</b><span>ENTRADA</span></div><div class="stat"><b id="btcStop">—</b><span>TAKE LOSS</span></div><div class="stat"><b id="btcTp1">—</b><span>TAKE PROFIT 1</span></div><div class="stat"><b id="btcTp2">—</b><span>TAKE PROFIT 2</span></div></div><div style="height:280px;margin-top:12px"><canvas id="btcLevelsChart" style="width:100%;height:100%"></canvas></div><div class="small muted" id="btcSignalReason">O gráfico só apresenta níveis quando existe sinal consolidado.</div></section>
 </div>
@@ -391,6 +404,12 @@ async function loadBtc() {
   $('btcTradeAge').textContent=flow.last_trade_age_ms!=null?fmt(flow.last_trade_age_ms,0)+' ms':'—';
   const bids=book.bids||[],asks=book.asks||[],count=Math.max(bids.length,asks.length);
   $('btcBookRows').innerHTML=count?Array.from({length:count},(_,i)=>'<tr><td class="buy">'+(bids[i]?fmt(bids[i][0],2):'—')+'</td><td>'+(bids[i]?fmt(bids[i][1],5):'—')+'</td><td class="sell">'+(asks[i]?fmt(asks[i][0],2):'—')+'</td><td>'+(asks[i]?fmt(asks[i][1],5):'—')+'</td></tr>').join(''):'<tr><td colspan="4" class="empty">Livro indisponível nesta atualização.</td></tr>';
+  const whale=data.large_orders||{}, activeWhales=whale.active||[], whaleEvents=whale.events||[];
+  $('btcWhaleCount').textContent=whale.active_count??activeWhales.length;
+  $('btcWhaleEvents').textContent=whale.events_count??whaleEvents.length;
+  $('btcWhaleSource').textContent=whale.source||'—';
+  $('btcWhaleRows').innerHTML=activeWhales.length?activeWhales.map(o=>'<tr><td class="'+(o.side==='BID'?'buy':'sell')+'">'+esc(o.side)+'</td><td>'+fmt(o.price,2)+'</td><td><b>'+fmt(o.quantity_btc,3)+'</b></td><td class="'+(Number(o.delta_btc)>=0?'buy':'sell')+'">'+(o.previous_quantity_btc==null?'—':(Number(o.delta_btc)>0?'+':'')+fmt(o.delta_btc,3))+'</td><td><span class="tag">'+esc(o.status)+'</span></td><td>'+esc(o.last_seen?new Date(o.last_seen).toLocaleTimeString('pt-BR'):'—')+'</td></tr>').join(''):'<tr><td colspan="6" class="empty">Nenhum nível ≥ 50 BTC nos 100 níveis consultados.</td></tr>';
+  $('btcWhaleEventsRows').innerHTML=whaleEvents.length?whaleEvents.slice(0,30).map(o=>'<tr><td>'+esc(o.timestamp?new Date(o.timestamp).toLocaleTimeString('pt-BR'):'—')+'</td><td class="'+(o.side==='BID'?'buy':'sell')+'">'+esc(o.side)+'</td><td>'+fmt(o.price,2)+'</td><td>'+fmt(o.quantity_btc,3)+'</td><td><span class="tag">'+esc(o.status)+'</span></td></tr>').join(''):'<tr><td colspan="5" class="empty">Nenhuma mudança relevante detectada ainda.</td></tr>';
   const trades=flow.recent_trades||[];
   $('btcTrades').innerHTML=trades.length?trades.slice().reverse().map(t=>'<tr><td>'+esc(new Date(t.time_ms).toLocaleTimeString('pt-BR'))+'</td><td>'+fmt(t.price,2)+'</td><td>'+fmt(t.qty_btc,5)+'</td><td class="'+(t.aggressor==='COMPRA'?'buy':'sell')+'">'+esc(t.aggressor)+'</td></tr>').join(''):'<tr><td colspan="4" class="empty">Sem negócios recentes disponíveis.</td></tr>';
   $('btcEntry').textContent=latest?fmt(latest.entry,2):'—';
