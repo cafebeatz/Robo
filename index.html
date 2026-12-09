@@ -176,8 +176,8 @@ footer{color:#777f9e}
 <label>Início da sessão<input id="cfg_session_start" type="time" value="09:05"></label>
 <label>Fim da sessão<input id="cfg_session_end" type="time" value="17:45"></label>
 <div class="config-group-title">Modelo de confluência • contexto + gatilho</div>
-<label>Confluência mínima (cruzamento)<input id="cfg_min_confluence_trend" type="number" min="0" max="1" step="0.01" value="0.62"></label>
-<label>Confluência mínima (reversão)<input id="cfg_min_confluence_reversal" type="number" min="0" max="1" step="0.01" value="0.72"></label>
+<label>Confluência mínima (gatilho sem exaustão)<input id="cfg_min_confluence_trend" type="number" min="0" max="1" step="0.01" value="0.62"></label>
+<label>Confluência mínima (gatilho com exaustão)<input id="cfg_min_confluence_reversal" type="number" min="0" max="1" step="0.01" value="0.72"></label>
 <label>Peso contexto<input id="cfg_w_context" type="number" min="0" max="1" step="0.01" value="0.35"></label>
 <label>Peso gatilho<input id="cfg_w_trigger" type="number" min="0" max="1" step="0.01" value="0.3"></label>
 <label>Peso book (inativo)<input id="cfg_w_book" type="number" min="0" max="1" step="0.01" value="0.15" disabled></label>
@@ -187,8 +187,8 @@ footer{color:#777f9e}
 <label>J venda<input id="cfg_j_low" type="number" step="1" value="0"></label>
 <label>K compra<input id="cfg_k_high" type="number" step="1" value="80"></label>
 <label>K venda<input id="cfg_k_low" type="number" step="1" value="20"></label>
-<label>RSI compra<input id="cfg_rsi_high" type="number" step="1" value="70"></label>
-<label>RSI venda<input id="cfg_rsi_low" type="number" step="1" value="30"></label>
+<label>RSI sobrecompra<input id="cfg_rsi_high" type="number" step="1" value="70"></label>
+<label>RSI sobrevenda<input id="cfg_rsi_low" type="number" step="1" value="30"></label>
 
 </div>
 <div class="config-flags"><span class="tag">BOOK B3 · DESATIVADO — sem feed real</span><span class="tag">AGENTES · DESATIVADOS — sem fonte conectada</span><span class="tag">PAPER ONLY · sem envio de ordens</span></div>
@@ -355,6 +355,9 @@ function renderStrategy(signal) {
   }
   const scores=signal.fusion_group_scores||{};
   const weights=signal.fusion_active_weights||signal.fusion_group_weights||{};
+  const configured=signal.fusion_configured_weights||{};
+  const contextWeights=signal.fusion_context_group_weights||{};
+  const triggerComponents=signal.fusion_trigger_components||{};
   const contextParts=[
     "Estrutura/SMC "+fmt(Number(scores.market_structure_bos_smc||0)*100,0)+"%",
     "Liquidez "+fmt(Number(scores.liquidity_sweep_ob_fvg||0)*100,0)+"%",
@@ -371,8 +374,10 @@ function renderStrategy(signal) {
     strategyTile("FORÇA DO CANDLE",candle,signal.candle_confirmation_passed?"good":"bad"),
     strategyTile("FLUXO ESTIMADO / OHLCV",flow,signal.flow_confirmation_passed?"good":"bad"),
     strategyTile("CONTEXTO DE MERCADO",contextParts+" · score "+fmt(Number(signal.fusion_context_score||0)*100,0)+"%", "neutral"),
-    strategyTile("PESOS ATIVOS","Contexto "+fmt(Number(weights.context||0)*100,0)+"% · gatilho "+fmt(Number(weights.trigger||0)*100,0)+"% · book/agentes fora do cálculo","neutral"),
-    strategyTile("VALIDAÇÃO FINAL",threshold+" · R/R "+fmt(signal.rr,2)+" · risco estimado R$ "+fmt(signal.estimated_risk_brl,2),"good")
+    strategyTile("PESOS B3 SIGNAL PRO","Configurados: contexto "+fmt(Number(configured.context??0.35)*100,0)+"% · gatilho "+fmt(Number(configured.trigger??0.30)*100,0)+"% · book "+fmt(Number(configured.book??0.15)*100,0)+"% · agentes "+fmt(Number(configured.agents??0.20)*100,0)+"%. Ativos normalizados: contexto "+fmt(Number(weights.context||0)*100,0)+"% · gatilho "+fmt(Number(weights.trigger||0)*100,0)+"%.","neutral"),
+    strategyTile("SUBPESOS DE CONTEXTO","Estrutura "+fmt(Number(contextWeights.market_structure_bos_smc??0.45)*100,0)+"% · liquidez "+fmt(Number(contextWeights.liquidity_sweep_ob_fvg??0.30)*100,0)+"% · pullback/Fibonacci "+fmt(Number(contextWeights.pullback_fibonacci_reversal??0.25)*100,0)+"%.","neutral"),
+    strategyTile("QUALIDADE DO GATILHO","RSI/KDJ "+fmt(Number(triggerComponents.rsi_kdj||0)*100,0)+"% · candle "+fmt(Number(triggerComponents.candle_strength||0)*100,0)+"% · fluxo "+fmt(Number(triggerComponents.flow||0)*100,0)+"%.","neutral"),
+    strategyTile("VALIDAÇÃO FINAL",threshold+" · confluência "+(signal.confluence_passed?"APROVADA":"ABAIXO DO MÍNIMO")+" · R/R "+fmt(signal.rr,2)+" · risco estimado R$ "+fmt(signal.estimated_risk_brl,2),signal.confluence_passed?"good":"bad")
   ].join("");
 }
 
