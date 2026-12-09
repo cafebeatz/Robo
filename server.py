@@ -21,6 +21,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 
 from strategy import analyze_candles
+from btc_engine import state as btc_state, signals as btc_signals, run_btc_collector
 from starlette.middleware.cors import CORSMiddleware
 
 ROOT_DIR = Path(__file__).resolve().parent
@@ -53,6 +54,7 @@ signals: dict[str, dict] = {}
 last_tick: dict[str, dict] = {}
 clients: set[WebSocket] = set()
 lock = asyncio.Lock()
+btc_collector_task = None
 ingested = 0
 rejected = 0
 
@@ -182,6 +184,34 @@ def _evaluate(symbol: str, tick: dict) -> dict | None:
         "feed_latency_ms": tick["feed_latency_ms"],
         "source": tick["source"],
     }
+
+
+@app.on_event("startup")
+async def start_btc_collector():
+    global btc_collector_task
+    if btc_collector_task is None or btc_collector_task.done():
+        btc_collector_task = asyncio.create_task(run_btc_collector())
+
+
+@app.on_event("shutdown")
+async def stop_btc_collector():
+    global btc_collector_task
+    if btc_collector_task and not btc_collector_task.done():
+        btc_collector_task.cancel()
+        try:
+            await btc_collector_task
+        except asyncio.CancelledError:
+            pass
+
+
+@app.get("/api/btc/status", tags=["BTC - paper analyzer"])
+async def btc_status():
+    return {**btc_state, "signals_count": len(btc_signals), "orders_enabled": False}
+
+
+@app.get("/api/btc/signals", tags=["BTC - paper analyzer"])
+async def btc_recent_signals(limit: int = 50):
+    return {"items": btc_signals[:max(1, min(limit, 100))], "orders_enabled": False}
 
 
 @app.get("/", include_in_schema=False)
