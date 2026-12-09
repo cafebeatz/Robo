@@ -54,7 +54,7 @@ def _iso(ms: int) -> str:
 
 
 def _valid_symbol(symbol: str) -> bool:
-    return bool(re.fullmatch(r"(WIN|WDO)[A-Z]?\\d{0,2}", symbol.upper()))
+    return bool(re.fullmatch(r"(WIN|WDO)[A-Z]?\d{0,2}", symbol.upper()))
 
 
 def _append_tick_to_candle(symbol: str, tick: dict) -> Optional[dict]:
