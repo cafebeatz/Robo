@@ -17,6 +17,7 @@ from starlette.middleware.cors import CORSMiddleware
 
 from strategy import analyze_candles
 from btc_engine import state as btc_state, signals as btc_signals, run_btc_collector
+from b3_sources import state as b3_provider_state, run_collector as run_b3_provider_collector
 
 ROOT_DIR = Path(__file__).resolve().parent
 MAX_TICK_AGE_MS = int(os.getenv("B3_MAX_TICK_AGE_MS", "10000"))
@@ -37,6 +38,7 @@ processed_candles = set()
 clients = set()
 lock = asyncio.Lock()
 btc_collector_task = None
+b3_provider_task = None
 ingested = 0
 rejected = 0
 
@@ -166,18 +168,26 @@ async def _broadcast(message: dict):
 
 @app.on_event("startup")
 async def startup():
-    global btc_collector_task
+    global btc_collector_task, b3_provider_task
     if btc_collector_task is None or btc_collector_task.done():
         btc_collector_task = asyncio.create_task(run_btc_collector())
+    if b3_provider_task is None or b3_provider_task.done():
+        b3_provider_task = asyncio.create_task(run_b3_provider_collector())
 
 
 @app.on_event("shutdown")
 async def shutdown():
-    global btc_collector_task
+    global btc_collector_task, b3_provider_task
     if btc_collector_task and not btc_collector_task.done():
         btc_collector_task.cancel()
         try:
             await btc_collector_task
+        except asyncio.CancelledError:
+            pass
+    if b3_provider_task and not b3_provider_task.done():
+        b3_provider_task.cancel()
+        try:
+            await b3_provider_task
         except asyncio.CancelledError:
             pass
 
@@ -251,6 +261,11 @@ async def ingest_tick(payload: TickIn, x_b3_ingest_key: str | None = Header(defa
             "signal": signal, "closed_candle_evaluated": closed is not None}
 
 
+@app.get("/api/b3/providers")
+async def b3_providers():
+    return b3_provider_state
+
+
 @app.get("/api/b3/status")
 async def b3_status():
     now = time.time_ns() // 1_000_000
@@ -278,7 +293,8 @@ async def b3_status():
         "symbols_count": len(feed), "fresh_symbols": fresh, "ticks_received": ingested,
         "ticks_rejected": rejected, "signals_count": len(signals),
         "strategy": "PURPLE_SIGNAL_GITHUB_MAIN",
-        "strategy_version": "V17_RSI14_DIRECTION_KDJ933_CONFIRMATION"
+        "strategy_version": "V17_RSI14_DIRECTION_KDJ933_CONFIRMATION",
+        "auxiliary_providers": {"status_endpoint": "/api/b3/providers", "signals_enabled": False, "note": "Referências auxiliares não alimentam candles M1."}
     }
 
 
