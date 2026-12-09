@@ -1,17 +1,15 @@
 services:
   - type: web
-    name: purple-signal-analyst-api
+    name: b3-radar-api
     runtime: python
     buildCommand: pip install -r requirements.txt
-    startCommand: uvicorn server:app --host 0.0.0.0 --port $PORT
+    startCommand: uvicorn b3_server:app --host 0.0.0.0 --port $PORT
     envVars:
-      - key: MONGO_URL
+      - key: B3_INGEST_KEY
         sync: false
-      - key: DB_NAME
-        value: purple_signal_analyst
-      - key: JWT_SECRET
-        generateValue: true
-      - key: ADMIN_EMAIL
-        sync: false
-      - key: ADMIN_PASSWORD
-        sync: false
+      - key: B3_MAX_TICK_AGE_MS
+        value: "2000"
+      - key: B3_STOP_ATR
+        value: "1.2"
+      - key: B3_TARGET_ATR
+        value: "2.0"
