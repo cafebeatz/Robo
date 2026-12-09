@@ -23,6 +23,7 @@ signal_ids = set()
 # Rastreamento por nível agregado do book público; não identifica ordens individuais.
 LARGE_ORDER_THRESHOLD_BTC = 50.0
 _previous_book_levels = {"BID": {}, "ASK": {}}
+_previous_book_source = None
 large_order_events = []
 large_order_active = []
 
@@ -100,8 +101,12 @@ def _parse_book(source, raw):
 
 def _track_large_orders(book, source):
     """Compara snapshots do book e acompanha níveis agregados >= 50 BTC."""
-    global _previous_book_levels, large_order_events, large_order_active
+    global _previous_book_levels, _previous_book_source, large_order_events, large_order_active
     now = datetime.now(timezone.utc).isoformat()
+    # Não comparar snapshots de exchanges diferentes como se fossem o mesmo book.
+    if _previous_book_source and _previous_book_source != source:
+        _previous_book_levels = {"BID": {}, "ASK": {}}
+    _previous_book_source = source
     current = {
         "BID": {f"{p:.2f}": float(q) for p, q in book.get("_depth_bids", [])},
         "ASK": {f"{p:.2f}": float(q) for p, q in book.get("_depth_asks", [])}
