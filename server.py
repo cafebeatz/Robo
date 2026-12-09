@@ -148,8 +148,9 @@ def _clean_b3_config(incoming: dict) -> dict:
         raise HTTPException(status_code=422, detail="Tick, valor do ponto e risco precisam ser positivos.")
     if clean["max_trades"] < 1 or clean["max_lot"] < 1 or clean["rr"] <= 0 or clean["cooldown_min"] < 0:
         raise HTTPException(status_code=422, detail="Limites de operação inválidos.")
-    for key in ("use_book", "use_agents"):
-        clean[key] = bool(clean[key])
+    # Não aceitar ativação manual de fontes que ainda não existem no Radar.
+    clean["use_book"] = False
+    clean["use_agents"] = False
     if clean["feed_source"] not in ("off", "b3", "yahoo", "binance", "brapi"):
         raise HTTPException(status_code=422, detail="Fonte de dados inválida.")
     for key in ("session_start", "session_end"):
@@ -499,6 +500,9 @@ async def get_b3_config():
         "integration": {
             "settings_schema": "Mesa B3 / StrategyConfig",
             "book_available": False, "agents_available": False,
+            "strategy_model": "B3_CONTEXT_TRIGGER_PURPLE_SIGNAL",
+            "active_strategy_weights": ["context", "trigger"],
+            "inactive_strategy_weights": ["book", "agents"],
             "book_note": "O feed B3 atual recebe ticks, não book de ofertas.",
             "agents_note": "Não há endpoint de agentes conectado nesta integração.",
             "daily_loss_enforcement": False,
