@@ -4,3 +4,4 @@ pydantic==2.14.3
 numpy
 pandas
 pymongo[srv]>=4.6,<5
+cd3_connector>=2026.1
