@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#07111b">
-<title>B3 RADAR | Analisador de Mercado</title>
+<title>BTC SIGNAL | Radar de Sinais</title>
 <style>
 :root{color-scheme:dark;--bg:#07111b;--panel:#0d1b28;--panel2:#102334;--line:#1d3b50;--cyan:#31d7e8;--green:#4ce0a1;--red:#ff6b78;--amber:#ffc56b;--text:#e8f2f8;--muted:#8fa9b9}
 *{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 12% 0%,#12354a 0,transparent 38%),var(--bg);color:var(--text);font:14px/1.5 Inter,system-ui,Segoe UI,Arial,sans-serif}
@@ -157,13 +157,13 @@ footer{color:#777f9e}
 </style>
 </head>
 <body>
-<header><div class="brand"><div class="logo">B3</div><div>B3 RADAR<small>ANÁLISE DE MERCADO • WIN / WDO / BTC</small></div></div><div class="top"><span class="pill"><i class="dot" id="apiDot"></i><span id="apiState">API aguardando</span></span><span class="pill" id="streamState">STREAM OFFLINE</span></div></header>
+<header><div class="brand"><div class="logo">₿</div><div>BTC SIGNAL<small>RADAR DE SINAIS • BITCOIN</small></div></div><div class="top"><span class="pill"><i class="dot" id="apiDot"></i><span id="apiState">CONECTANDO</span></span></div></header>
 <main>
-<div class="hero"><div><div class="eyebrow">B3 FUTUROS • INTELIGÊNCIA DE MERCADO</div><h1>Radar de mercado</h1><p>Monitoramento de contratos futuros, fluxo de ticks e sinais técnicos em modo paper.</p></div><div class="actions"><button id="refresh">Atualizar dados</button><button id="reconnect">Reconectar stream</button></div></div>
+<div class="hero"><div><div class="eyebrow">BITCOIN • INTELIGÊNCIA DE MERCADO</div><h1>Radar de sinais BTC</h1><p>Análise contínua do Bitcoin com estratégia Purple Signal. Somente sinais informativos; sem envio de ordens.</p></div><div class="actions"><button id="refresh">Atualizar dados</button></div></div>
 <div class="grid">
-<section class="card s12"><h2>Pulso do mercado • Monitoramento ao vivo</h2><div class="stats"><div class="stat"><b id="mode">—</b><span>MODO DE OPERAÇÃO</span></div><div class="stat"><b id="tickCount">0</b><span>TICKS RECEBIDOS</span></div><div class="stat"><b id="signalCount">0</b><span>SINAIS GERADOS</span></div><div class="stat"><b id="latency">—</b><span>LATÊNCIA DO FEED</span></div></div><div id="feedNotice" class="notice">Consultando estado do feed B3…</div></section>
+<section class="card s12 b3-only"><h2>Pulso do mercado • Monitoramento ao vivo</h2><div class="stats"><div class="stat"><b id="mode">—</b><span>MODO DE OPERAÇÃO</span></div><div class="stat"><b id="tickCount">0</b><span>TICKS RECEBIDOS</span></div><div class="stat"><b id="signalCount">0</b><span>SINAIS GERADOS</span></div><div class="stat"><b id="latency">—</b><span>LATÊNCIA DO FEED</span></div></div><div id="feedNotice" class="notice">Consultando estado do feed B3…</div></section>
 
-<section class="card s12" id="radarConfig">
+<section class="card s12 b3-only" id="radarConfig">
 <h2>Central de parâmetros • B3 Radar</h2>
 <p class="small muted">Parâmetros nativos do B3 Radar. Os valores iniciais já vêm definidos no servidor; ajuste apenas o que deseja alterar e salve nesta instância.</p>
 <div class="config-grid">
@@ -208,8 +208,8 @@ footer{color:#777f9e}
 <p class="small muted">Modelo ativo: contexto (estrutura, liquidez e pullback/Fibonacci) + gatilho (cruzamento J/K, inclinação RSI, força do candle e fluxo). Book e agentes ficam fora do cálculo até existir fonte real. O limite de perda diária só poderá bloquear sinais quando houver P&amp;L confirmado. WIN/WDO ainda precisa chegar por POST /api/b3/tick.</p>
 </section>
 
-<section class="card s4"><h2>Conexão da API</h2><label class="small muted" for="apiBase">ENDEREÇO BASE DA API</label><input id="apiBase" placeholder="Deixe vazio para usar este domínio"><div class="actions" style="margin-top:10px"><button id="saveApi">Aplicar endereço</button></div><p class="small muted">Rotas utilizadas: /api/b3/status, /api/b3/signals e /api/b3/stream.</p><div class="notice">A chave de ingestão não é solicitada nem exibida neste painel. Configure B3_INGEST_KEY somente no ambiente seguro do servidor e no adaptador autorizado.</div><div class="small muted" style="margin-top:12px"><b>Contrato para o fornecedor:</b> POST /api/b3/tick (um negócio) ou POST /api/b3/tick/batch (até 500 negócios), cabeçalho X-B3-Ingest-Key e JSON com symbol, price, volume, exchange_ts_ms e source. Consulte <code>/api/b3/integration</code> para o esquema e exemplos. Os exemplos são apenas estrutura, não preços reais.</div><div id="cedroStatus" class="notice warn" style="margin-top:10px">Adaptador Cedro instalado no backend. Ativação depende de credenciais e permissão RealTime no Render.</div><p class="small muted">Integração nativa Cedro Crystal: configure no Render CEDRO_FEED_ENABLED=true, CEDRO_USER, CEDRO_PASSWORD, CEDRO_SYMBOLS (contratos vigentes, separados por vírgula) e CEDRO_ACTIVE_REALTIME=true. O conector assina GQT (fita de negócios) e encaminha ticks reais ao mesmo validador M1. Não coloque usuário, senha ou chaves neste painel.</p></section>
-<section class="card s8"><h2>Contratos monitorados</h2><div id="symbols"><div class="empty">Aguardando ticks autorizados de WIN ou WDO.</div></div></section>
+<section class="card s4 b3-only"><h2>Conexão da API</h2><label class="small muted" for="apiBase">ENDEREÇO BASE DA API</label><input id="apiBase" placeholder="Deixe vazio para usar este domínio"><div class="actions" style="margin-top:10px"><button id="saveApi">Aplicar endereço</button></div><p class="small muted">Rotas utilizadas: /api/b3/status, /api/b3/signals e /api/b3/stream.</p><div class="notice">A chave de ingestão não é solicitada nem exibida neste painel. Configure B3_INGEST_KEY somente no ambiente seguro do servidor e no adaptador autorizado.</div><div class="small muted" style="margin-top:12px"><b>Contrato para o fornecedor:</b> POST /api/b3/tick (um negócio) ou POST /api/b3/tick/batch (até 500 negócios), cabeçalho X-B3-Ingest-Key e JSON com symbol, price, volume, exchange_ts_ms e source. Consulte <code>/api/b3/integration</code> para o esquema e exemplos. Os exemplos são apenas estrutura, não preços reais.</div><div id="cedroStatus" class="notice warn" style="margin-top:10px">Adaptador Cedro instalado no backend. Ativação depende de credenciais e permissão RealTime no Render.</div><p class="small muted">Integração nativa Cedro Crystal: configure no Render CEDRO_FEED_ENABLED=true, CEDRO_USER, CEDRO_PASSWORD, CEDRO_SYMBOLS (contratos vigentes, separados por vírgula) e CEDRO_ACTIVE_REALTIME=true. O conector assina GQT (fita de negócios) e encaminha ticks reais ao mesmo validador M1. Não coloque usuário, senha ou chaves neste painel.</p></section>
+<section class="card s8 b3-only"><h2>Contratos monitorados</h2><div id="symbols"><div class="empty">Aguardando ticks autorizados de WIN ou WDO.</div></div></section>
 <section class="card s12" id="btcPanel"><h2>Bitcoin • BTCUSDT | Estratégia Purple Signal</h2>
 <div class="stats">
 <div class="stat"><b id="btcPrice">—</b><span>PREÇO BINANCE (USD)</span></div>
@@ -244,18 +244,18 @@ footer{color:#777f9e}
 </section>
 <section class="card s12"><h2>Gráficos individuais • Bitcoin</h2><div id="btcSignalCharts" class="signal-chart-grid"><div class="empty">Aguardando sinais BTC.</div></div></section>
 <section class="card s12"><h2>Sinais Bitcoin — estratégia consolidada</h2><div class="tablewrap"><table><thead><tr><th>HORÁRIO</th><th>DIREÇÃO</th><th>ENTRADA</th><th>STOP LOSS</th><th>ALVO 1</th><th>ALVO 2</th><th>CONFIANÇA</th><th>TEMPO DO SINAL (PAPER)</th><th>AGRESSOR</th></tr></thead><tbody id="btcSignals"><tr><td colspan="9" class="empty">Aguardando análise BTC.</td></tr></tbody></table></div></section>
-<section class="card s12"><h2>Gráficos individuais • WIN / WDO</h2><div id="b3SignalCharts" class="signal-chart-grid"><div class="empty">Aguardando sinais B3.</div></div></section>
-<section class="card s12"><h2>Sinais B3 recentes</h2><div class="tablewrap"><table><thead><tr><th>HORÁRIO DO FEED</th><th>CONTRATO</th><th>DIREÇÃO</th><th>ENTRADA</th><th>STOP</th><th>ALVO</th><th>RISCO (PTS)</th><th>RELAÇÃO R/R</th><th>ORIGEM</th></tr></thead><tbody id="signals"><tr><td colspan="9" class="empty">Nenhum sinal recebido.</td></tr></tbody></table></div></section>
-<section class="card s12" id="strategyPanel">
+<section class="card s12 b3-only"><h2>Gráficos individuais • WIN / WDO</h2><div id="b3SignalCharts" class="signal-chart-grid"><div class="empty">Aguardando sinais B3.</div></div></section>
+<section class="card s12 b3-only"><h2>Sinais B3 recentes</h2><div class="tablewrap"><table><thead><tr><th>HORÁRIO DO FEED</th><th>CONTRATO</th><th>DIREÇÃO</th><th>ENTRADA</th><th>STOP</th><th>ALVO</th><th>RISCO (PTS)</th><th>RELAÇÃO R/R</th><th>ORIGEM</th></tr></thead><tbody id="signals"><tr><td colspan="9" class="empty">Nenhum sinal recebido.</td></tr></tbody></table></div></section>
+<section class="card s12 b3-only" id="strategyPanel">
 <h2>Leitura da estratégia • Contexto + gatilho</h2>
 <p class="small muted">Painel explicativo inspirado na leitura técnica do Purple Signal. Mostra os fatores realmente usados no último sinal; fluxo é estimado por OHLCV quando não há agressão real, e confiança é confluência heurística — não probabilidade.</p>
 <div id="strategyDetails" class="strategy-grid"><div class="strategy-readout"><b>AGUARDANDO SINAL</b><span>Quando um sinal B3 for confirmado, a justificativa aparecerá aqui.</span></div></div>
 </section>
-<section class="card s6"><h2>Parâmetros do analisador</h2><div class="feedline"><span class="muted">Período gráfico</span><b>M1</b></div><div class="feedline"><span class="muted">Rompimento</span><b>Máxima / mínima de 20 candles completos</b></div><div class="feedline"><span class="muted">Stop inicial</span><b>1,2 × ATR(14)</b></div><div class="feedline"><span class="muted">Alvo inicial</span><b>2,0 × ATR(14)</b></div><div class="feedline"><span class="muted">Contratos aceitos</span><b>WIN / WDO</b></div></section>
-<section class="card s6"><h2>Integridade e segurança</h2><div class="feedline"><span class="muted">Execução de ordens</span><b class="ok">DESABILITADA</b></div><div class="feedline"><span class="muted">Dados sintéticos</span><b>Não utilizados</b></div><div class="feedline"><span class="muted">Validação temporal</span><b>Até 10.000 ms (padrão)</b></div><div class="feedline"><span class="muted">Feed externo</span><b id="feedConfigured">Não confirmado</b></div><p class="small muted">O analisador não envia ordens, não conecta a corretoras e não substitui um fornecedor licenciado de market data.</p></section>
+<section class="card s6 b3-only"><h2>Parâmetros do analisador</h2><div class="feedline"><span class="muted">Período gráfico</span><b>M1</b></div><div class="feedline"><span class="muted">Rompimento</span><b>Máxima / mínima de 20 candles completos</b></div><div class="feedline"><span class="muted">Stop inicial</span><b>1,2 × ATR(14)</b></div><div class="feedline"><span class="muted">Alvo inicial</span><b>2,0 × ATR(14)</b></div><div class="feedline"><span class="muted">Contratos aceitos</span><b>WIN / WDO</b></div></section>
+<section class="card s6 b3-only"><h2>Integridade e segurança</h2><div class="feedline"><span class="muted">Execução de ordens</span><b class="ok">DESABILITADA</b></div><div class="feedline"><span class="muted">Dados sintéticos</span><b>Não utilizados</b></div><div class="feedline"><span class="muted">Validação temporal</span><b>Até 10.000 ms (padrão)</b></div><div class="feedline"><span class="muted">Feed externo</span><b id="feedConfigured">Não confirmado</b></div><p class="small muted">O analisador não envia ordens, não conecta a corretoras e não substitui um fornecedor licenciado de market data.</p></section>
 </div>
 </main>
-<footer>B3 RADAR • Sinais informativos em ambiente paper. A ausência de feed autorizado significa ausência de preços e sinais — nenhum dado é inventado.</footer>
+<footer>BTC SIGNAL • Sinais informativos em ambiente paper. Dados reais; nenhum preço ou sinal é inventado.</footer>
 <script>
 const $ = id => document.getElementById(id);
 const saved = localStorage.getItem('b3_api_base') || '';
@@ -264,6 +264,9 @@ $('apiBase').value = saved;
 const base = () => ($('apiBase').value || '').trim().replace(/\/+$/, '');
 const endpoint = path => (base() || location.origin) + path;
 let socket = null;
+const b3Styles = document.createElement('style');
+b3Styles.textContent = '.b3-only{display:none!important}';
+document.head.appendChild(b3Styles);
 
 function setApi(ok, message) {
   $('apiDot').classList.toggle('on', ok);
@@ -538,56 +541,21 @@ async function loadBtc() {
 }
 
 async function refresh() {
-  const results = await Promise.allSettled([loadStatus(), loadSignals(), loadBtc()]);
-  if (results[0].status === 'rejected') {
-    setApi(false, 'API INDISPONÍVEL');
-    $('feedNotice').textContent = 'Não foi possível consultar a API B3: ' + results[0].reason.message;
-    $('feedNotice').className = 'notice bad';
-  }
-  if (results[1].status === 'rejected') {
-    $('signals').innerHTML = '<tr><td colspan="9" class="empty">Falha ao carregar sinais: ' + esc(results[1].reason.message) + '</td></tr>';
-  }
-  if (results[2].status === 'rejected') {
+  try {
+    await loadBtc();
+    setApi(true, 'API ONLINE • BTC');
+  } catch (error) {
+    setApi(false, 'API BTC INDISPONÍVEL');
     $('btcState').textContent = 'OFFLINE';
-    $('btcNotice').textContent = 'Motor BTC indisponível: ' + results[2].reason.message;
+    $('btcNotice').textContent = 'Motor BTC indisponível: ' + error.message;
     $('btcNotice').className = 'notice warn';
   }
 }
 function connectStream() {
   if (socket) { socket.close(); socket = null; }
-  try {
-    const url = new URL(endpoint('/api/b3/stream'));
-    url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
-    socket = new WebSocket(url);
-    socket.onopen = () => $('streamState').textContent = 'STREAM CONECTADO';
-    socket.onmessage = event => {
-      try {
-        const data = JSON.parse(event.data);
-        if (data.type === 'tick') {
-          loadStatus().catch(() => {});
-          if (data.signal) loadSignals().catch(() => {});
-        } else if (data.type === 'status') {
-          $('streamState').textContent = 'STREAM CONECTADO';
-        }
-      } catch (_) {}
-    };
-    socket.onclose = () => $('streamState').textContent = 'STREAM DESCONECTADO';
-    socket.onerror = () => $('streamState').textContent = 'ERRO NO STREAM';
-  } catch (_) {
-    $('streamState').textContent = 'STREAM INDISPONÍVEL';
-  }
 }
-$('saveConfig').onclick = () => saveConfig().catch(error => { $('configNotice').textContent=error.message; $('configNotice').className='notice bad'; });
-$('reloadConfig').onclick = () => loadConfig().catch(error => { $('configNotice').textContent=error.message; $('configNotice').className='notice bad'; });
-$('saveApi').onclick = () => {
-  localStorage.setItem('b3_api_base', base());
-  refresh();
-  connectStream();
-};
 $('refresh').onclick = refresh;
-$('reconnect').onclick = connectStream;
 refresh();
-connectStream();
 setInterval(refresh, 5000);
 </script>
 </body>
