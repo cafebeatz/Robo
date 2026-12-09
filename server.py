@@ -77,7 +77,7 @@ def _connect_config_store():
         mongo_client = MongoClient(mongo_url, serverSelectionTimeoutMS=4000,
                                    connectTimeoutMS=4000, socketTimeoutMS=4000)
         mongo_client.admin.command("ping")
-        b3_config_collection = mongo_client[db_name][os.getenv("B3_CONFIG_COLLECTION", "settings")]
+        b3_config_collection = mongo_client[db_name][os.getenv("B3_CONFIG_COLLECTION", "b3_radar_config")]
         b3_config_persistence = {"enabled": True, "status": "connected"}
     except Exception as exc:
         b3_config_collection = None
