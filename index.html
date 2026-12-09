@@ -120,9 +120,9 @@ input:focus,select:focus{border-color:var(--purple)!important;box-shadow:0 0 0 3
 }
 .config-actions{padding-top:2px}
 .config-actions button{min-height:41px}
-#mesaConfig{overflow:hidden}
-#mesaConfig:after{
- content:"MESA B3  /  CONFIG";position:absolute;right:18px;top:17px;
+#radarConfig{overflow:hidden}
+#radarConfig:after{
+ content:"B3 RADAR  /  PARÂMETROS";position:absolute;right:18px;top:17px;
  font-size:9px;letter-spacing:.16em;color:rgba(169,149,255,.42);font-weight:800
 }
 #btcPanel .card{background:linear-gradient(145deg,rgba(20,28,50,.96),rgba(12,21,37,.98))}
@@ -134,7 +134,7 @@ footer{color:#777f9e}
  .hero{padding:19px}.hero:after{right:-100px}
  .config-grid{grid-template-columns:1fr}
  .stats{gap:8px}.stat{padding:11px}
- #mesaConfig:after{display:none}
+ #radarConfig:after{display:none}
 }
 
 
@@ -156,9 +156,9 @@ footer{color:#777f9e}
 <div class="grid">
 <section class="card s12"><h2>Pulso do mercado • Monitoramento ao vivo</h2><div class="stats"><div class="stat"><b id="mode">—</b><span>MODO DE OPERAÇÃO</span></div><div class="stat"><b id="tickCount">0</b><span>TICKS RECEBIDOS</span></div><div class="stat"><b id="signalCount">0</b><span>SINAIS GERADOS</span></div><div class="stat"><b id="latency">—</b><span>LATÊNCIA DO FEED</span></div></div><div id="feedNotice" class="notice">Consultando estado do feed B3…</div></section>
 
-<section class="card s12" id="mesaConfig">
-<h2>Central de parâmetros • Mesa B3</h2>
-<p class="small muted">Parâmetros compatíveis com StrategyConfig do projeto Base44. Salvar envia os parâmetros para esta instância do B3 Radar.</p>
+<section class="card s12" id="radarConfig">
+<h2>Central de parâmetros • B3 Radar</h2>
+<p class="small muted">Parâmetros nativos do B3 Radar. Os valores iniciais já vêm definidos no servidor; ajuste apenas o que deseja alterar e salve nesta instância.</p>
 <div class="config-grid">
 <div class="config-group-title">Contrato e gestão de risco</div>
 <label>Contrato principal<input id="cfg_symbol" value="WINZ26" maxlength="8"></label>
@@ -193,7 +193,7 @@ footer{color:#777f9e}
 </div>
 <div class="config-flags"><span class="tag">BOOK B3 · DESATIVADO — sem feed real</span><span class="tag">AGENTES · DESATIVADOS — sem fonte conectada</span><span class="tag">PAPER ONLY · sem envio de ordens</span></div>
 <div class="config-actions">
-<label>Chave B3_CONFIG_KEY<input id="cfg_key" type="password" autocomplete="off" placeholder="Chave configurada no Render"></label>
+<label>Chave administrativa do servidor<input id="cfg_key" type="password" autocomplete="off" placeholder="Informe a chave definida no ambiente seguro do Render"></label>
 <button id="saveConfig">Salvar configurações no servidor</button>
 <button id="reloadConfig">Recarregar do servidor</button>
 </div>
@@ -300,7 +300,7 @@ async function loadConfig() {
 }
 async function saveConfig() {
   const key=$("cfg_key").value.trim();
-  if(!key){$("configNotice").textContent="Informe a B3_CONFIG_KEY configurada no Render.";return;}
+  if(!key){$("configNotice").textContent="Informe a chave administrativa definida no Render para autorizar a gravação.";return;}
   const response=await fetch(endpoint("/api/b3/config"),{
     method:"PUT",headers:{"Content-Type":"application/json","X-B3-Config-Key":key},
     body:JSON.stringify({config:readConfigForm()})
@@ -374,7 +374,7 @@ function renderStrategy(signal) {
     strategyTile("FORÇA DO CANDLE",candle,signal.candle_confirmation_passed?"good":"bad"),
     strategyTile("FLUXO ESTIMADO / OHLCV",flow,signal.flow_confirmation_passed?"good":"bad"),
     strategyTile("CONTEXTO DE MERCADO",contextParts+" · score "+fmt(Number(signal.fusion_context_score||0)*100,0)+"%", "neutral"),
-    strategyTile("PESOS B3 SIGNAL PRO","Configurados: contexto "+fmt(Number(configured.context??0.35)*100,0)+"% · gatilho "+fmt(Number(configured.trigger??0.30)*100,0)+"% · book "+fmt(Number(configured.book??0.15)*100,0)+"% · agentes "+fmt(Number(configured.agents??0.20)*100,0)+"%. Ativos normalizados: contexto "+fmt(Number(weights.context||0)*100,0)+"% · gatilho "+fmt(Number(weights.trigger||0)*100,0)+"%.","neutral"),
+    strategyTile("PESOS DA ESTRATÉGIA","Configurados: contexto "+fmt(Number(configured.context??0.35)*100,0)+"% · gatilho "+fmt(Number(configured.trigger??0.30)*100,0)+"% · book "+fmt(Number(configured.book??0.15)*100,0)+"% · agentes "+fmt(Number(configured.agents??0.20)*100,0)+"%. Ativos normalizados: contexto "+fmt(Number(weights.context||0)*100,0)+"% · gatilho "+fmt(Number(weights.trigger||0)*100,0)+"%.","neutral"),
     strategyTile("SUBPESOS DE CONTEXTO","Estrutura "+fmt(Number(contextWeights.market_structure_bos_smc??0.45)*100,0)+"% · liquidez "+fmt(Number(contextWeights.liquidity_sweep_ob_fvg??0.30)*100,0)+"% · pullback/Fibonacci "+fmt(Number(contextWeights.pullback_fibonacci_reversal??0.25)*100,0)+"%.","neutral"),
     strategyTile("QUALIDADE DO GATILHO","RSI/KDJ "+fmt(Number(triggerComponents.rsi_kdj||0)*100,0)+"% · candle "+fmt(Number(triggerComponents.candle_strength||0)*100,0)+"% · fluxo "+fmt(Number(triggerComponents.flow||0)*100,0)+"%.","neutral"),
     strategyTile("VALIDAÇÃO FINAL",threshold+" · confluência "+(signal.confluence_passed?"APROVADA":"ABAIXO DO MÍNIMO")+" · R/R "+fmt(signal.rr,2)+" · risco estimado R$ "+fmt(signal.estimated_risk_brl,2),signal.confluence_passed?"good":"bad")
