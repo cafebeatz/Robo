@@ -43,7 +43,120 @@ ingested = 0
 rejected = 0
 
 
-class TickIn(BaseModel):
+
+# Configuração compatível com StrategyConfig do Mesa B3 (Base44).
+# Mantida em memória nesta instância; ver integração/persistência no endpoint GET.
+B3_CONFIG_DEFAULTS = {
+    "symbol": "WINZ26", "feed_source": "b3", "feed_symbol": "",
+    "tick_size": 5, "point_value": 0.2, "risk_per_trade": 200,
+    "daily_loss_limit": 600, "max_trades": 4, "max_lot": 20,
+    "cost_per_contract": 0.2, "rr": 2, "session_start": "09:05",
+    "session_end": "17:45", "cooldown_min": 3,
+    "min_confluence_trend": 0.62, "min_confluence_reversal": 0.72,
+    "w_context": 0.35, "w_trigger": 0.3, "w_book": 0.15, "w_agents": 0.2,
+    "use_book": False, "use_agents": False, "j_high": 100, "j_low": 0,
+    "k_high": 80, "k_low": 20, "rsi_high": 70, "rsi_low": 30,
+    "book_imbalance": 0, "agents_net": 0,
+}
+b3_config = dict(B3_CONFIG_DEFAULTS)
+b3_config_updated_at = None
+
+
+class B3ConfigIn(BaseModel):
+    config: dict
+
+
+def _clean_b3_config(incoming: dict) -> dict:
+    clean = dict(B3_CONFIG_DEFAULTS)
+    for key in clean:
+        if key in incoming:
+            clean[key] = incoming[key]
+    for key in ("symbol", "feed_symbol"):
+        clean[key] = str(clean[key] or "").strip().upper()
+    if not _valid_symbol(clean["symbol"]):
+        raise HTTPException(status_code=422, detail="Símbolo principal inválido. Use WIN/WDO + vencimento.")
+    if clean["feed_symbol"] and not _valid_symbol(clean["feed_symbol"]):
+        raise HTTPException(status_code=422, detail="Código do feed inválido. Use WIN/WDO + vencimento.")
+    numeric = ("tick_size", "point_value", "risk_per_trade", "daily_loss_limit",
+               "max_trades", "max_lot", "cost_per_contract", "rr", "cooldown_min",
+               "min_confluence_trend", "min_confluence_reversal", "w_context",
+               "w_trigger", "w_book", "w_agents", "j_high", "j_low", "k_high",
+               "k_low", "rsi_high", "rsi_low", "book_imbalance", "agents_net")
+    for key in numeric:
+        try:
+            clean[key] = float(clean[key])
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=422, detail=f"Configuração numérica inválida: {key}.")
+        if not __import__("math").isfinite(clean[key]):
+            raise HTTPException(status_code=422, detail=f"Configuração não finita: {key}.")
+    if clean["tick_size"] <= 0 or clean["point_value"] < 0 or clean["risk_per_trade"] <= 0:
+        raise HTTPException(status_code=422, detail="Tick, valor do ponto e risco precisam ser positivos.")
+    if clean["max_trades"] < 1 or clean["max_lot"] < 1 or clean["rr"] <= 0 or clean["cooldown_min"] < 0:
+        raise HTTPException(status_code=422, detail="Limites de operação inválidos.")
+    for key in ("use_book", "use_agents"):
+        clean[key] = bool(clean[key])
+    if clean["feed_source"] not in ("off", "b3", "yahoo", "binance", "brapi"):
+        raise HTTPException(status_code=422, detail="Fonte de dados inválida.")
+    for key in ("session_start", "session_end"):
+        value = str(clean[key])
+        if not re.fullmatch(r"(?:[01]\\d|2[0-3]):[0-5]\\d", value):
+            raise HTTPException(status_code=422, detail=f"Horário inválido: {key}.")
+        clean[key] = value
+    for key in ("min_confluence_trend", "min_confluence_reversal", "w_context", "w_trigger", "w_book", "w_agents"):
+        if not 0 <= clean[key] <= 1:
+            raise HTTPException(status_code=422, detail=f"Valor fora de 0 a 1: {key}.")
+    for key in ("book_imbalance", "agents_net"):
+        if not -1 <= clean[key] <= 1:
+            raise HTTPException(status_code=422, detail=f"Valor fora de -1 a 1: {key}.")
+    return clean
+
+
+def _market_now():
+    from zoneinfo import ZoneInfo
+    return datetime.now(ZoneInfo("America/Sao_Paulo"))
+
+
+def _within_session(now=None):
+    now = now or _market_now()
+    start_h, start_m = map(int, b3_config["session_start"].split(":"))
+    end_h, end_m = map(int, b3_config["session_end"].split(":"))
+    current = now.hour * 60 + now.minute
+    return start_h * 60 + start_m <= current <= end_h * 60 + end_m
+
+
+def _today_signal_count(now=None):
+    from zoneinfo import ZoneInfo
+    day = (now or _market_now()).date().isoformat()
+    count = 0
+    for item in signals.values():
+        try:
+            stamp = datetime.fromisoformat(str(item.get("received_ts", "")).replace("Z", "+00:00"))
+            if stamp.astimezone(ZoneInfo("America/Sao_Paulo")).date().isoformat() == day:
+                count += 1
+        except (TypeError, ValueError):
+            continue
+    return count
+
+
+def _cooldown_active(symbol: str, now=None) -> bool:
+    from zoneinfo import ZoneInfo
+    cooldown = float(b3_config["cooldown_min"])
+    if cooldown <= 0:
+        return False
+    now = now or datetime.now(timezone.utc)
+    for item in signals.values():
+        if item.get("symbol") != symbol:
+            continue
+        try:
+            created = datetime.fromisoformat(str(item.get("received_ts", "")).replace("Z", "+00:00"))
+            if (now - created.astimezone(timezone.utc)).total_seconds() < cooldown * 60:
+                return True
+        except (TypeError, ValueError):
+            continue
+    return False
+
+
+\nclass TickIn(BaseModel):
     symbol: str = Field(min_length=3, max_length=24)
     price: float = Field(gt=0)
     volume: float = Field(default=0, ge=0)
@@ -95,6 +208,14 @@ def _atr(series: list[dict]) -> Optional[float]:
 
 
 def _evaluate_closed_candle(symbol: str, closed_candle: dict) -> Optional[dict]:
+    selected_symbol = (b3_config.get("feed_symbol") or b3_config.get("symbol") or "").upper()
+    if b3_config.get("feed_source") == "off" or (selected_symbol and symbol != selected_symbol):
+        return None
+    now_sp = _market_now()
+    if not _within_session(now_sp) or _today_signal_count(now_sp) >= int(b3_config["max_trades"]):
+        return None
+    if _cooldown_active(symbol):
+        return None
     series = list(candles[symbol])
     # O candle recém-iniciado é removido; somente candles completamente encerrados entram na estratégia.
     completed = [c for c in series if c["ts_ms"] <= closed_candle["ts_ms"]]
@@ -118,14 +239,27 @@ def _evaluate_closed_candle(symbol: str, closed_candle: dict) -> Optional[dict]:
     if raw_direction not in ("CALL", "PUT"):
         return None
 
-    direction = "COMPRA" if raw_direction == "CALL" else "VENDA"
-    entry = float(closed_candle["close"])
-    stop_distance = atr * STOP_ATR
-    target_distance = atr * TARGET_ATR
-    stop = entry - stop_distance if direction == "COMPRA" else entry + stop_distance
-    target = entry + target_distance if direction == "COMPRA" else entry - target_distance
     indicators = analysis.get("indicators") or {}
     trigger = indicators.get("rsi_kdj_primary_trigger") or indicators.get("rsi_kdj_flow_gate") or {}
+    trigger_mode = str(trigger.get("trigger_mode", indicators.get("entry_trigger_mode", ""))).upper()
+    is_reversal = "REVERS" in trigger_mode or "EXHAUST" in trigger_mode
+    min_confidence = float(b3_config["min_confluence_reversal" if is_reversal else "min_confluence_trend"]) * 100
+    confidence = float(analysis.get("confidence", 0) or 0)
+    if confidence < min_confidence:
+        return None
+
+    direction = "COMPRA" if raw_direction == "CALL" else "VENDA"
+    entry = float(closed_candle["close"])
+    tick_size = float(b3_config["tick_size"])
+    stop_distance = atr * STOP_ATR
+    target_distance = stop_distance * float(b3_config["rr"])
+    stop = entry - stop_distance if direction == "COMPRA" else entry + stop_distance
+    target = entry + target_distance if direction == "COMPRA" else entry - target_distance
+    stop = round(round(stop / tick_size) * tick_size, 8)
+    target = round(round(target / tick_size) * tick_size, 8)
+    per_contract_risk = abs(entry - stop) * float(b3_config["point_value"]) + 2 * float(b3_config["cost_per_contract"])
+    lot = min(int(b3_config["max_lot"]), max(1, int(float(b3_config["risk_per_trade"]) / per_contract_risk))) if per_contract_risk > 0 else 1
+    estimated_risk_brl = round(per_contract_risk * lot, 2)
     return {
         "id": f"{symbol}:{candle_id}", "candle_id": candle_id,
         "symbol": symbol, "direction": direction, "entry": round(entry, 2),
@@ -133,9 +267,9 @@ def _evaluate_closed_candle(symbol: str, closed_candle: dict) -> Optional[dict]:
         "atr_1m": round(atr, 2), "risk_points": round(stop_distance, 2),
         "reward_points": round(target_distance, 2), "rr": round(TARGET_ATR / STOP_ATR, 2),
         "timeframe": "M1", "status": "PAPER_SIGNAL", "orders_enabled": False,
-        "strategy": "PURPLE_SIGNAL_GITHUB_MAIN",
+        "strategy": "PURPLE_SIGNAL_GITHUB_MAIN",\n        "config_source": "MESA_B3_COMPATIBLE_SETTINGS",\n        "book_applied": False, "agents_applied": False,
         "strategy_version": indicators.get("strategy_version", "UNKNOWN"),
-        "confidence": int(analysis.get("confidence", 0) or 0),
+        "confidence": int(confidence),\n        "min_confidence_required": round(min_confidence, 1),\n        "lot": lot, "estimated_risk_brl": estimated_risk_brl,\n        "risk_budget_brl": float(b3_config["risk_per_trade"]),\n        "rr_configured": float(b3_config["rr"]),
         "strategy_reason": analysis.get("reason", ""),
         "trigger_mode": indicators.get("entry_trigger_mode", trigger.get("trigger_mode", "")),
         "trigger_reason": trigger.get("reason", ""),
@@ -275,6 +409,38 @@ async def ingest_tick(payload: TickIn, x_b3_ingest_key: str | None = Header(defa
     await _broadcast({"type": "tick", **tick, "signal": signal})
     return {"accepted": True, "symbol": symbol, "feed_latency_ms": tick["feed_latency_ms"],
             "signal": signal, "closed_candle_evaluated": closed is not None}
+
+
+
+@app.get("/api/b3/config")
+async def get_b3_config():
+    return {
+        "config": dict(b3_config),
+        "updated_at": b3_config_updated_at,
+        "config_key_required": True,
+        "integration": {
+            "settings_schema": "Mesa B3 / StrategyConfig",
+            "book_available": False, "agents_available": False,
+            "book_note": "O feed B3 atual recebe ticks, não book de ofertas.",
+            "agents_note": "Não há endpoint de agentes conectado nesta integração.",
+            "daily_loss_enforcement": False,
+            "daily_loss_note": "O Radar não recebe P&L confirmado de ordens; limite diário de perda não pode ser aplicado como resultado real.",
+            "persistent": False,
+            "persistence_note": "Configuração mantida na memória da instância; reinício/deploy restaura padrões."
+        }
+    }
+
+
+@app.put("/api/b3/config")
+async def update_b3_config(payload: B3ConfigIn, x_b3_config_key: str | None = Header(default=None)):
+    global b3_config, b3_config_updated_at
+    secret = os.getenv("B3_CONFIG_KEY", "").strip()
+    if not secret or x_b3_config_key != secret:
+        raise HTTPException(status_code=401, detail="Configure B3_CONFIG_KEY no Render e informe a chave no painel.")
+    b3_config = _clean_b3_config(payload.config)
+    b3_config_updated_at = datetime.now(timezone.utc).isoformat()
+    await _broadcast({"type": "config", "updated_at": b3_config_updated_at})
+    return {"saved": True, "config": dict(b3_config), "updated_at": b3_config_updated_at}
 
 
 @app.get("/api/b3/providers")
