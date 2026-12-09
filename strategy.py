@@ -3094,7 +3094,8 @@ def _rsi_kdj_flow_gate(indicators: dict) -> dict:
     }
 
 
-def _price_action_primary_gate(indicators: dict) -> dict:
+def _price_action_primary_gate(indicators: dict, config: dict | None = None) -> dict:
+    config = config or {}
     """Decisão integrada RSI(14)+KDJ(14,9,3), com confirmação de vela nas reversões centrais."""
     rsi_value = float(indicators.get("rsi", 50.0) or 50.0)
     rsi_direction = str(indicators.get("rsi_direction", "FLAT")).upper()
@@ -3134,13 +3135,19 @@ def _price_action_primary_gate(indicators: dict) -> dict:
 
     # Exaustão permanece ativa por até 12 velas após o RSI tocar 80+/20-.
     # A entrada só dispara quando RSI vira e J cruza K na direção contrária.
+    rsi_high = float(config.get("rsi_high", 70))
+    rsi_low = float(config.get("rsi_low", 30))
+    j_high = float(config.get("j_high", 100))
+    j_low = float(config.get("j_low", 0))
     overbought_exhaustion = bool(
         indicators.get("exhaustion_overbought_recent", False)
         or indicators.get("exhaustion_overbought", False)
+        or rsi_value >= rsi_high or j >= j_high
     )
     oversold_exhaustion = bool(
         indicators.get("exhaustion_oversold_recent", False)
         or indicators.get("exhaustion_oversold", False)
+        or rsi_value <= rsi_low or j <= j_low
     )
     overbought_age = int(indicators.get("exhaustion_overbought_age", -1) or 0)
     oversold_age = int(indicators.get("exhaustion_oversold_age", -1) or 0)
@@ -3291,7 +3298,7 @@ def _price_action_primary_gate(indicators: dict) -> dict:
     }
 
 
-def _simultaneous_fusion(indicators: dict) -> dict:
+def _simultaneous_fusion(indicators: dict, config: dict | None = None) -> dict:
     """Funde leituras paralelas em um único escore contínuo, sem votação."""
     def sign_direction(value: object) -> float:
         direction = str(value or "NEUTRO").upper()
@@ -3361,7 +3368,7 @@ def _simultaneous_fusion(indicators: dict) -> dict:
     score = float(np.clip(score, -1.0, 1.0))
     threshold = 0.16
     fusion_direction = "CALL" if score >= threshold else "PUT" if score <= -threshold else "NEUTRO"
-    trigger_gate = _price_action_primary_gate(indicators)
+    trigger_gate = _price_action_primary_gate(indicators, config)
     # Price action, fluxo, vela anterior, volume e contexto de nível formam o gatilho principal.
     direction = (
         trigger_gate.get("direction", "NEUTRO")
@@ -3435,7 +3442,7 @@ def _simultaneous_fusion(indicators: dict) -> dict:
     }
 
 
-def analyze_candles(candles: list[dict]) -> dict:
+def analyze_candles(candles: list[dict], config: dict | None = None) -> dict:
     """Motor de fusão simultânea: todas as famílias de estratégia alimentam uma decisão única."""
     if not isinstance(candles, (list, tuple)) or len(candles) < 50:
         return {
@@ -3453,7 +3460,7 @@ def analyze_candles(candles: list[dict]) -> dict:
         return base
 
     indicators = dict(base.get("indicators") or {})
-    fusion = _simultaneous_fusion(indicators)
+    fusion = _simultaneous_fusion(indicators, config)
     direction = fusion["direction"]
     indicators.update({
         "strategy_version": "V17_RSI14_DIRECTION_KDJ933_CONFIRMATION",
