@@ -357,8 +357,8 @@ async def collect_once():
     # Cada candle fechado só pode ser avaliado uma vez; elimina sinais duplicados/inversões no mesmo M1.
     if candle_id != last_evaluated_candle:
         last_evaluated_candle = candle_id
-        if (analysis.get("ready") and direction in ("CALL", "PUT") and levels
-                and not book_opposes and not tape_opposes):
+        # Book/tape ficam como contexto; não vetam sozinhos um gatilho válido.
+        if analysis.get("ready") and direction in ("CALL", "PUT") and levels:
             signal = {
                 "id": "BTC:" + str(candle_id), "candle_id": candle_id,
                 "symbol": "BTCUSD", "direction": "COMPRA" if direction == "CALL" else "VENDA",
@@ -371,6 +371,8 @@ async def collect_once():
                 "book_imbalance": imbalance,
                 "aggressor": aggressors.get("dominant_aggressor"),
                 "flow_delta_btc": flow_delta,
+                "book_opposes_strategy": bool(book_opposes),
+                "tape_opposes_strategy": bool(tape_opposes),
                 "timestamp": datetime.now(timezone.utc).isoformat(),
                 "signal_candle_time": int(candle_id // 1000),
                 "candle_history": [{**c, "time": int(c["open_time"] // 1000)} for c in rows[-120:]],
