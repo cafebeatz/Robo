@@ -38,22 +38,28 @@ footer{max-width:1440px;margin:0 auto;padding:0 26px 28px;color:var(--muted);fon
 <div class="stat"><b id="btcCoinbase">—</b><span>PREÇO COINBASE</span></div>
 <div class="stat"><b id="btcState">CONECTANDO</b><span>ESTADO DO FEED BTC</span></div>
 </div>
-<div class="feedline"><span class="muted">Hyperliquid funding / open interest</span><b id="btcHyper">—</b></div>
 <div class="feedline"><span class="muted">Candles M1 carregados</span><b id="btcCandles">—</b></div>
-<div class="feedline"><span class="muted">Direção Purple Signal</span><b id="btcDirection">—</b></div>
-<div class="small muted" id="btcWallets">Carteiras públicas: aguardando consulta.</div>
-<div class="notice" id="btcNotice">Carregando dados públicos de Binance, Coinbase e Hyperliquid…</div>
+<div class="feedline"><span class="muted">Estratégia Purple Signal</span><b id="btcDirection">—</b></div>
+<div class="feedline"><span class="muted">Zona Fibonacci</span><b id="btcFibZone">—</b></div>
+<div class="feedline"><span class="muted">Agressor dominante</span><b id="btcAggressor">—</b></div>
+<div class="notice" id="btcNotice">Carregando book, negócios executados e análise BTC…</div>
+<div class="grid" style="margin-top:14px">
+ <section class="card s6"><h2>Livro de ofertas — 20 níveis</h2><div class="stats" style="grid-template-columns:repeat(2,1fr)"><div class="stat"><b id="btcBidVol">—</b><span>VOLUME BID BTC</span></div><div class="stat"><b id="btcAskVol">—</b><span>VOLUME ASK BTC</span></div></div><div class="tablewrap" style="margin-top:10px"><table><thead><tr><th>COMPRADORES (BID)</th><th>BTC</th><th>VENDEDORES (ASK)</th><th>BTC</th></tr></thead><tbody id="btcBookRows"><tr><td colspan="4" class="empty">Aguardando livro de ofertas.</td></tr></tbody></table></div></section>
+ <section class="card s6"><h2>Fluxo de negócios executados</h2><div class="stats" style="grid-template-columns:repeat(2,1fr)"><div class="stat"><b id="btcBuyAgg">—</b><span>AGRESSÃO COMPRADORA BTC</span></div><div class="stat"><b id="btcSellAgg">—</b><span>AGRESSÃO VENDEDORA BTC</span></div><div class="stat"><b id="btcDelta">—</b><span>DELTA BTC</span></div><div class="stat"><b id="btcSpeed">—</b><span>NEGÓCIOS / SEGUNDO</span></div></div><div class="feedline"><span class="muted">Janela observada</span><b id="btcFlowWindow">—</b></div><div class="feedline"><span class="muted">Último negócio há</span><b id="btcTradeAge">—</b></div><div class="tablewrap"><table><thead><tr><th>HORÁRIO</th><th>PREÇO</th><th>QTD BTC</th><th>AGRESSOR</th></tr></thead><tbody id="btcTrades"><tr><td colspan="4" class="empty">Aguardando negócios.</td></tr></tbody></table></div></section>
+ <section class="card s12"><h2>Gráfico BTC — entrada, stop e alvos Fibonacci</h2><div class="stats" style="grid-template-columns:repeat(4,1fr)"><div class="stat"><b id="btcEntry">—</b><span>ENTRADA</span></div><div class="stat"><b id="btcStop">—</b><span>TAKE LOSS</span></div><div class="stat"><b id="btcTp1">—</b><span>TAKE PROFIT 1</span></div><div class="stat"><b id="btcTp2">—</b><span>TAKE PROFIT 2</span></div></div><div style="height:280px;margin-top:12px"><canvas id="btcLevelsChart" style="width:100%;height:100%"></canvas></div><div class="small muted" id="btcSignalReason">O gráfico só apresenta níveis quando existe sinal consolidado.</div></section>
+</div>
 </section>
-<section class="card s12"><h2>Sinais Bitcoin recentes</h2><div class="tablewrap"><table><thead><tr><th>HORÁRIO</th><th>ATIVO</th><th>DIREÇÃO</th><th>ENTRADA USD</th><th>STOP</th><th>ALVO</th><th>CONFIANÇA</th><th>FONTE</th></tr></thead><tbody id="btcSignals"><tr><td colspan="8" class="empty">Aguardando análise BTC.</td></tr></tbody></table></div></section>
+<section class="card s12"><h2>Sinais Bitcoin — estratégia consolidada</h2><div class="tablewrap"><table><thead><tr><th>HORÁRIO</th><th>DIREÇÃO</th><th>ENTRADA</th><th>STOP LOSS</th><th>ALVO 1</th><th>ALVO 2</th><th>CONFIANÇA</th><th>AGRESSOR</th></tr></thead><tbody id="btcSignals"><tr><td colspan="8" class="empty">Aguardando análise BTC.</td></tr></tbody></table></div></section>
 <section class="card s12"><h2>Sinais B3 recentes</h2><div class="tablewrap"><table><thead><tr><th>HORÁRIO DO FEED</th><th>CONTRATO</th><th>DIREÇÃO</th><th>ENTRADA</th><th>STOP</th><th>ALVO</th><th>RISCO (PTS)</th><th>RELAÇÃO R/R</th><th>ORIGEM</th></tr></thead><tbody id="signals"><tr><td colspan="9" class="empty">Nenhum sinal recebido.</td></tr></tbody></table></div></section>
 <section class="card s6"><h2>Parâmetros do analisador</h2><div class="feedline"><span class="muted">Período gráfico</span><b>M1</b></div><div class="feedline"><span class="muted">Rompimento</span><b>Máxima / mínima de 20 candles completos</b></div><div class="feedline"><span class="muted">Stop inicial</span><b>1,2 × ATR(14)</b></div><div class="feedline"><span class="muted">Alvo inicial</span><b>2,0 × ATR(14)</b></div><div class="feedline"><span class="muted">Contratos aceitos</span><b>WIN / WDO</b></div></section>
-<section class="card s6"><h2>Integridade e segurança</h2><div class="feedline"><span class="muted">Execução de ordens</span><b class="ok">DESABILITADA</b></div><div class="feedline"><span class="muted">Dados sintéticos</span><b>Não utilizados</b></div><div class="feedline"><span class="muted">Validação temporal</span><b>Até 2.000 ms (padrão)</b></div><div class="feedline"><span class="muted">Feed externo</span><b id="feedConfigured">Não confirmado</b></div><p class="small muted">O analisador não envia ordens, não conecta a corretoras e não substitui um fornecedor licenciado de market data.</p></section>
+<section class="card s6"><h2>Integridade e segurança</h2><div class="feedline"><span class="muted">Execução de ordens</span><b class="ok">DESABILITADA</b></div><div class="feedline"><span class="muted">Dados sintéticos</span><b>Não utilizados</b></div><div class="feedline"><span class="muted">Validação temporal</span><b>Até 10.000 ms (padrão)</b></div><div class="feedline"><span class="muted">Feed externo</span><b id="feedConfigured">Não confirmado</b></div><p class="small muted">O analisador não envia ordens, não conecta a corretoras e não substitui um fornecedor licenciado de market data.</p></section>
 </div>
 </main>
 <footer>B3 RADAR • Sinais informativos em ambiente paper. A ausência de feed autorizado significa ausência de preços e sinais — nenhum dado é inventado.</footer>
 <script>
 const $ = id => document.getElementById(id);
 const saved = localStorage.getItem('b3_api_base') || '';
+let btcLevelsChart = null;
 $('apiBase').value = saved;
 const base = () => ($('apiBase').value || '').trim().replace(/\/+$/, '');
 const endpoint = path => (base() || location.origin) + path;
@@ -117,6 +123,35 @@ async function loadSignals() {
     '</td><td>' + fmt(signal.rr) + '</td><td>' + esc(signal.source) + '</td></tr>'
   ).join('');
 }
+function renderBtcLevels(signal, price) {
+  const canvas = $('btcLevelsChart');
+  const ctx = canvas.getContext('2d');
+  const rect = canvas.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = Math.max(1, Math.floor(rect.width*dpr));
+  canvas.height = Math.max(1, Math.floor(rect.height*dpr));
+  ctx.scale(dpr,dpr);
+  const w=rect.width,h=rect.height;
+  ctx.clearRect(0,0,w,h);
+  const levels = signal ? [
+    {label:'TAKE PROFIT 2',v:Number(signal.take_profit_2),color:'#31d7e8'},
+    {label:'TAKE PROFIT 1',v:Number(signal.take_profit),color:'#4ce0a1'},
+    {label:'ENTRADA',v:Number(signal.entry),color:'#e8f2f8'},
+    {label:'TAKE LOSS',v:Number(signal.stop_loss),color:'#ff6b78'}
+  ].filter(x=>Number.isFinite(x.v)) : [];
+  if (!levels.length) {
+    ctx.fillStyle='#8fa9b9';ctx.font='13px system-ui';ctx.fillText('Aguardando sinal com níveis Fibonacci confirmados',12,28);return;
+  }
+  const min=Math.min(...levels.map(x=>x.v),Number(price)||Infinity);
+  const max=Math.max(...levels.map(x=>x.v),Number(price)||-Infinity);
+  const pad=Math.max((max-min)*.16,Math.abs(max)*.0005,1);
+  const lo=min-pad,hi=max+pad,left=130,right=w-18,top=18,bottom=h-22;
+  ctx.font='11px system-ui';
+  for(let i=0;i<5;i++){const y=top+(bottom-top)*i/4;ctx.strokeStyle='#1d3b50';ctx.beginPath();ctx.moveTo(left,y);ctx.lineTo(right,y);ctx.stroke();}
+  const yOf=v=>bottom-(v-lo)/(hi-lo)*(bottom-top);
+  levels.forEach(x=>{const y=yOf(x.v);ctx.strokeStyle=x.color;ctx.lineWidth=2;ctx.setLineDash(x.label==='ENTRADA'?[5,4]:[]);ctx.beginPath();ctx.moveTo(left,y);ctx.lineTo(right,y);ctx.stroke();ctx.setLineDash([]);ctx.fillStyle=x.color;ctx.textAlign='left';ctx.fillText(x.label,8,y-5);ctx.textAlign='right';ctx.fillText(fmt(x.v,2),right,y-6);});
+  if(Number.isFinite(Number(price))){const y=yOf(Number(price));ctx.fillStyle='#ffc56b';ctx.beginPath();ctx.arc(right-5,y,4,0,Math.PI*2);ctx.fill();ctx.textAlign='right';ctx.fillText('PREÇO ATUAL',right-14,Math.max(12,y-9));}
+}
 async function loadBtc() {
   const responses = await Promise.all([
     fetch(endpoint('/api/btc/status'), {cache:'no-store'}),
@@ -126,32 +161,41 @@ async function loadBtc() {
   if (!responses[1].ok) throw new Error('Sinais BTC HTTP ' + responses[1].status);
   const data = await responses[0].json();
   const signalData = await responses[1].json();
-  $('btcPrice').textContent = data.price != null ? fmt(data.price, 2) : '—';
-  $('btcCoinbase').textContent = data.coinbase_price != null ? fmt(data.coinbase_price, 2) : '—';
-  $('btcBook').textContent = data.book_imbalance != null ? fmt(data.book_imbalance * 100, 1) + '%' : '—';
-  $('btcState').textContent = data.status === 'live' ? 'AO VIVO' : (data.status || '—').toUpperCase();
-  $('btcHyper').textContent =
-    (data.hyperliquid_funding != null ? fmt(data.hyperliquid_funding * 100, 4) + '% funding' : '—') +
-    ' / ' + (data.hyperliquid_open_interest != null ? fmt(data.hyperliquid_open_interest, 2) + ' OI' : '—');
-  $('btcCandles').textContent = data.candles_loaded ?? '—';
-  $('btcDirection').textContent = (data.strategy_direction || '—') + ' • ' + (data.strategy_confidence ?? 0) + '%';
-  $('btcWallets').textContent = 'Carteiras Polar públicas: ' +
-    Object.entries(data.wallets || {}).map(([name, wallet]) =>
-      name + ': ' + ((wallet.btc_positions || []).length) + ' posição(ões) BTC'
-    ).join(' | ');
-  const sourceText = Object.entries(data.sources || {}).map(([name, status]) => name + ': ' + status).join(' | ');
-  $('btcNotice').textContent = (data.error ? 'Feed parcialmente indisponível: ' + data.error + ' • ' : 'Fontes: ') +
-    sourceText + '. Livro de ofertas é snapshot cancelável; fluxos ETF e PoR não são gatilhos intradiários.';
-  $('btcNotice').className = 'notice ' + (data.status === 'live' ? 'ok' : 'warn');
-  const signals = signalData.items || [];
-  $('btcSignals').innerHTML = signals.map(signal =>
-    '<tr><td>' + esc(signal.timestamp || '') + '</td><td>BTCUSDT</td><td class="' +
-    (signal.direction === 'COMPRA' ? 'buy' : 'sell') + '">' + esc(signal.direction) +
-    '</td><td>' + fmt(signal.entry) + '</td><td>' + fmt(signal.stop_loss) +
-    '</td><td>' + fmt(signal.take_profit) + '</td><td>' + esc(signal.confidence ?? '—') +
-    '%</td><td>' + esc(signal.source) + '</td></tr>'
-  ).join('') || '<tr><td colspan="8" class="empty">Nenhum sinal BTC confirmado.</td></tr>';
+  const book=data.book||{}, flow=data.aggressors||{}, latest=(signalData.items||[])[0]||null;
+  $('btcPrice').textContent=data.price!=null?fmt(data.price,2):'—';
+  $('btcCoinbase').textContent=data.price_source||'—';
+  $('btcBook').textContent=book.imbalance!=null?fmt(book.imbalance*100,1)+'%':'—';
+  $('btcState').textContent=data.status==='live'?'AO VIVO':(data.status||'—').toUpperCase();
+  $('btcCandles').textContent=data.candles_loaded??'—';
+  $('btcDirection').textContent=(data.strategy_direction||'NEUTRO')+' • '+(data.strategy_confidence??0)+'%';
+  $('btcFibZone').textContent=data.fibonacci?.zone||'—';
+  $('btcAggressor').textContent=flow.dominant_aggressor||'—';
+  $('btcBidVol').textContent=fmt(book.bid_volume_btc,4);
+  $('btcAskVol').textContent=fmt(book.ask_volume_btc,4);
+  $('btcBuyAgg').textContent=fmt(flow.aggressor_buy_btc,4);
+  $('btcSellAgg').textContent=fmt(flow.aggressor_sell_btc,4);
+  $('btcDelta').textContent=fmt(flow.delta_btc,4);
+  $('btcSpeed').textContent=flow.trades_per_second!=null?fmt(flow.trades_per_second,2):'—';
+  $('btcFlowWindow').textContent=flow.window_seconds!=null?fmt(flow.window_seconds,1)+' s':'—';
+  $('btcTradeAge').textContent=flow.last_trade_age_ms!=null?fmt(flow.last_trade_age_ms,0)+' ms':'—';
+  const bids=book.bids||[],asks=book.asks||[],count=Math.max(bids.length,asks.length);
+  $('btcBookRows').innerHTML=count?Array.from({length:count},(_,i)=>'<tr><td class="buy">'+(bids[i]?fmt(bids[i][0],2):'—')+'</td><td>'+(bids[i]?fmt(bids[i][1],5):'—')+'</td><td class="sell">'+(asks[i]?fmt(asks[i][0],2):'—')+'</td><td>'+(asks[i]?fmt(asks[i][1],5):'—')+'</td></tr>').join(''):'<tr><td colspan="4" class="empty">Livro indisponível nesta atualização.</td></tr>';
+  const trades=flow.recent_trades||[];
+  $('btcTrades').innerHTML=trades.length?trades.slice().reverse().map(t=>'<tr><td>'+esc(new Date(t.time_ms).toLocaleTimeString('pt-BR'))+'</td><td>'+fmt(t.price,2)+'</td><td>'+fmt(t.qty_btc,5)+'</td><td class="'+(t.aggressor==='COMPRA'?'buy':'sell')+'">'+esc(t.aggressor)+'</td></tr>').join(''):'<tr><td colspan="4" class="empty">Sem negócios recentes disponíveis.</td></tr>';
+  $('btcEntry').textContent=latest?fmt(latest.entry,2):'—';
+  $('btcStop').textContent=latest?fmt(latest.stop_loss,2):'—';
+  $('btcTp1').textContent=latest?fmt(latest.take_profit,2):'—';
+  $('btcTp2').textContent=latest?fmt(latest.take_profit_2,2):'—';
+  $('btcSignalReason').textContent=latest?((latest.strategy_reason||'')+' • Fibonacci '+(latest.fib_zone||'estrutura')+' • '+(latest.strategy_version||'')):'Sem sinal consolidado. Níveis não serão estimados artificialmente.';
+  renderBtcLevels(latest,data.price);
+  const sourceText=Object.entries(data.sources||{}).map(([name,status])=>name+': '+status).join(' | ');
+  $('btcNotice').textContent=(data.error?'Erro: '+data.error+' • ':'Fontes de mercado: ')+sourceText+
+    '. Lado agressor inferido dos negócios executados; book representa ordens disponíveis, não identidade dos operadores.';
+  $('btcNotice').className='notice '+(data.status==='live'?'ok':'warn');
+  const items=signalData.items||[];
+  $('btcSignals').innerHTML=items.length?items.map(s=>'<tr><td>'+esc(s.timestamp?new Date(s.timestamp).toLocaleString('pt-BR'):'—')+'</td><td class="'+(s.direction==='COMPRA'?'buy':'sell')+'">'+esc(s.direction)+'</td><td>'+fmt(s.entry,2)+'</td><td>'+fmt(s.stop_loss,2)+'</td><td>'+fmt(s.take_profit,2)+'</td><td>'+fmt(s.take_profit_2,2)+'</td><td>'+esc(s.confidence??'—')+'%</td><td>'+esc(s.aggressor||'—')+'</td></tr>').join(''):'<tr><td colspan="8" class="empty">Nenhum sinal consolidado confirmado.</td></tr>';
 }
+
 async function refresh() {
   const results = await Promise.allSettled([loadStatus(), loadSignals(), loadBtc()]);
   if (results[0].status === 'rejected') {
