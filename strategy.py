@@ -3323,10 +3323,11 @@ def _simultaneous_fusion(indicators: dict, config: dict | None = None) -> dict:
         1.0 if "BULLISH" in bos_name else
         -1.0 if "BEARISH" in bos_name else 0.0
     )
+    # Estrutura usa apenas swing structure + BOS/CHoCH.
+    # SMC agregado e price_action_direction ficam fora para não contar novamente
+    # liquidez/OB/FVG nem a força do candle, já avaliados em grupos próprios.
     structure = mean_available([
         sign_direction(indicators.get("market_structure_direction")),
-        sign_direction(indicators.get("smc_confluence")),
-        sign_direction(indicators.get("price_action_direction")),
         bos_component,
     ])
     liquidity = mean_available([
