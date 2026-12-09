@@ -3096,7 +3096,7 @@ def _rsi_kdj_flow_gate(indicators: dict) -> dict:
 
 def _price_action_primary_gate(indicators: dict, config: dict | None = None) -> dict:
     config = config or {}
-    """Decisão integrada RSI(14)+KDJ(14,9,3), com confirmação de vela nas reversões centrais."""
+    """Gatilho RSI/KDJ por cruzamento, exaustão e confirmação conjunta de candle/fluxo."""
     rsi_value = float(indicators.get("rsi", 50.0) or 50.0)
     rsi_direction = str(indicators.get("rsi_direction", "FLAT")).upper()
     rsi_previous = float(indicators.get("rsi_previous", rsi_value) or rsi_value)
@@ -3458,8 +3458,8 @@ def analyze_candles(candles: list[dict], config: dict | None = None) -> dict:
         "rsi_kdj_primary_trigger": fusion["trigger_gate"],
         "rsi_exhaustion_priority": fusion["trigger_gate"].get("exhaustion_priority", "NORMAL"),
         "rsi_exhaustion_reversal_confirmed": bool(fusion["trigger_gate"].get("exhaustion_reversal_confirmed")),
-        "rsi_exhaustion_priority_bonus": 12 if fusion["trigger_gate"].get("exhaustion_reversal_confirmed") else 0,
-        "rsi_kdj_primary_trigger_passed": bool(fusion["trigger_gate"].get("primary_rsi_kdj_aligned")),
+        "rsi_exhaustion_priority_bonus": 4 if fusion["trigger_gate"].get("exhaustion_reversal_confirmed") else 0,
+        "rsi_kdj_primary_trigger_passed": bool(fusion["trigger_gate"].get("passed")),
         "rsi_kdj_primary_trigger_reason": fusion["trigger_gate"].get("reason"),
         "multi_strategy_fallback_used": False,
         "entry_trigger_mode": fusion["trigger_gate"].get("trigger_mode", "RSI_KDJ_PRIMARY"),
