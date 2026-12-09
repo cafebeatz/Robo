@@ -55,7 +55,7 @@ footer{max-width:1440px;margin:0 auto;padding:0 26px 28px;color:var(--muted);fon
 const $ = id => document.getElementById(id);
 const saved = localStorage.getItem('b3_api_base') || '';
 $('apiBase').value = saved;
-const base = () => ($('apiBase').value || '').trim().replace(/\\/+$/, '');
+const base = () => ($('apiBase').value || '').trim().replace(/\/+$/, '');
 const endpoint = path => (base() || location.origin) + path;
 let socket = null;
 
