@@ -1,4 +1,4 @@
-"""Motor BTC read-only com fallback entre exchanges públicas."""
+"""Motor BTC consolidado: estratégia Purple Signal, book e fluxo de negócios."""
 import asyncio
 import json
 import time
@@ -11,24 +11,18 @@ from strategy import analyze_candles
 BINANCE = "https://api.binance.com"
 COINBASE = "https://api.exchange.coinbase.com"
 KRAKEN = "https://api.kraken.com/0/public"
-HYPERLIQUID = "https://api.hyperliquid.xyz/info"
-WALLETS = {
-    "Polar Fathom": "0xf517639a8872e756ac98d3c65507d2ebc25cc032",
-    "Polar Kraken": "0xb1ec7febea4f841d525785955b7fe0e812d6e86a",
+
+state = {
+    "status": "starting", "mode": "PAPER_ONLY", "orders_enabled": False,
+    "sources": {}, "book": {}, "aggressors": {}
 }
-state = {"status": "starting", "orders_enabled": False, "mode": "PAPER_ONLY",
-         "sources": {"binance": "starting", "coinbase": "starting",
-                     "kraken": "starting", "hyperliquid": "starting"}}
 signals = []
-last_candle = None
-last_wallet_update = 0
+last_evaluated_candle = None
+signal_ids = set()
 
 
-def _request(url, payload=None):
-    body = json.dumps(payload).encode() if payload is not None else None
-    req = Request(url, data=body, method="POST" if body else "GET",
-                  headers={"User-Agent": "B3-Radar-BTC/1.2",
-                           "Content-Type": "application/json"})
+def _request(url):
+    req = Request(url, headers={"User-Agent": "B3-Radar-BTC/2.0"})
     with urlopen(req, timeout=8) as response:
         return json.loads(response.read().decode())
 
@@ -37,183 +31,276 @@ async def _get(url):
     return await asyncio.to_thread(_request, url)
 
 
-async def _post(url, payload):
-    return await asyncio.to_thread(_request, url, payload)
-
-
 def _status(result):
-    return "live" if not isinstance(result, Exception) else (
-        "blocked_or_unavailable: " + type(result).__name__ + " " + str(result)[:100]
-    )
+    if isinstance(result, Exception):
+        return "indisponível: " + type(result).__name__ + " " + str(result)[:90]
+    return "live"
 
 
-def _binance_data(klines, ticker):
+def _binance_parse(klines, ticker):
     rows = [{"open_time": int(k[0]), "open": float(k[1]), "high": float(k[2]),
              "low": float(k[3]), "close": float(k[4]), "volume": float(k[5])}
             for k in klines[:-1]]
     return float(ticker["price"]), rows
 
 
-def _coinbase_data(candles, ticker):
-    # Coinbase candles: [time, low, high, open, close, volume], mais recente primeiro.
+def _coinbase_parse(candles, ticker):
     rows = [{"open_time": int(k[0]) * 1000, "open": float(k[3]),
              "high": float(k[2]), "low": float(k[1]), "close": float(k[4]),
              "volume": float(k[5])} for k in reversed(candles[1:])]
     return float(ticker["price"]), rows
 
 
-def _kraken_data(ohlc, ticker):
+def _kraken_parse(ohlc, ticker):
     result = ohlc.get("result", {})
-    pair_key = next((k for k in result if k != "last"), None)
-    if not pair_key:
-        raise ValueError("Kraken não retornou candles BTC/USD")
-    # Kraken: [time, open, high, low, close, vwap, volume, count]
-    candles = result[pair_key]
+    key = next((k for k in result if k != "last"), None)
+    if not key:
+        raise ValueError("Kraken sem candles")
     rows = [{"open_time": int(k[0]) * 1000, "open": float(k[1]),
              "high": float(k[2]), "low": float(k[3]), "close": float(k[4]),
-             "volume": float(k[6])} for k in candles[:-1]]
-    ticker_result = ticker.get("result", {})
-    ticker_key = next(iter(ticker_result), None)
-    price = float(ticker_result[ticker_key]["c"][0]) if ticker_key else float(rows[-1]["close"])
+             "volume": float(k[6])} for k in result[key][:-1]]
+    tr = ticker.get("result", {})
+    tk = next(iter(tr), None)
+    price = float(tr[tk]["c"][0]) if tk else rows[-1]["close"]
     return price, rows
 
 
+def _parse_book(source, raw):
+    if source == "binance":
+        bids, asks = raw.get("bids", []), raw.get("asks", [])
+    elif source == "coinbase":
+        bids, asks = raw.get("bids", []), raw.get("asks", [])
+    else:
+        result = raw.get("result", {})
+        key = next(iter(result), None)
+        if not key:
+            raise ValueError("Livro Kraken vazio")
+        bids, asks = result[key].get("bids", []), result[key].get("asks", [])
+    bid_levels = sorted([[float(x[0]), float(x[1])] for x in bids], key=lambda x: -x[0])[:100]
+    ask_levels = sorted([[float(x[0]), float(x[1])] for x in asks], key=lambda x: x[0])[:100]
+    bid_qty = sum(x[1] for x in bid_levels)
+    ask_qty = sum(x[1] for x in ask_levels)
+    total = bid_qty + ask_qty
+    return {
+        "bids": bid_levels[:20], "asks": ask_levels[:20],
+        "bid_volume_btc": bid_qty, "ask_volume_btc": ask_qty,
+        "imbalance": (bid_qty - ask_qty) / total if total else 0.0,
+        "best_bid": bid_levels[0][0] if bid_levels else None,
+        "best_ask": ask_levels[0][0] if ask_levels else None,
+        "levels_read": min(100, len(bid_levels)), "levels_aggregated": min(100, len(ask_levels))
+    }
+
+
+def _parse_trades(source, raw):
+    trades = []
+    if source == "binance":
+        for x in raw:
+            # m=true: comprador é maker, portanto vendedor foi o agressor.
+            side = "VENDA" if bool(x.get("m")) else "COMPRA"
+            trades.append((int(x["T"]), float(x["p"]), float(x["q"]), side))
+    elif source == "coinbase":
+        for x in raw:
+            # O campo side identifica o maker; agressor/taker é o lado oposto.
+            maker = str(x.get("side", "")).lower()
+            side = "COMPRA" if maker == "sell" else "VENDA"
+            ts = int(datetime.fromisoformat(x["time"].replace("Z", "+00:00")).timestamp() * 1000)
+            trades.append((ts, float(x["price"]), float(x["size"]), side))
+    else:
+        result = raw.get("result", {})
+        key = next((k for k in result if k != "last"), None)
+        for x in result.get(key, []) if key else []:
+            side = "COMPRA" if str(x[3]).lower() == "b" else "VENDA"
+            trades.append((int(float(x[2]) * 1000), float(x[0]), float(x[1]), side))
+    trades.sort(key=lambda x: x[0])
+    if not trades:
+        raise ValueError("Sem negócios recentes")
+    buy = sum(q for _, _, q, side in trades if side == "COMPRA")
+    sell = sum(q for _, _, q, side in trades if side == "VENDA")
+    total = buy + sell
+    first_ts, last_ts = trades[0][0], trades[-1][0]
+    delta = buy - sell
+    return {
+        "aggressor_buy_btc": round(buy, 6),
+        "aggressor_sell_btc": round(sell, 6),
+        "delta_btc": round(delta, 6),
+        "buy_share_pct": round(100 * buy / total, 2) if total else 50,
+        "sell_share_pct": round(100 * sell / total, 2) if total else 50,
+        "dominant_aggressor": "COMPRADOR" if delta > 0 else "VENDEDOR" if delta < 0 else "EQUILIBRADO",
+        "trades_count": len(trades),
+        "window_seconds": round(max(0, (last_ts - first_ts) / 1000), 2),
+        "last_trade_age_ms": max(0, int(time.time() * 1000) - last_ts),
+        "trades_per_second": round(len(trades) / max((last_ts - first_ts) / 1000, 1), 2),
+        "recent_trades": [
+            {"time_ms": t, "price": p, "qty_btc": q, "aggressor": side}
+            for t, p, q, side in trades[-12:]
+        ]
+    }
+
+
+def _fib_targets(direction, price, indicators, rows):
+    # Prioriza os pivôs e níveis Fibonacci calculados pela estratégia Purple Signal.
+    high = float(indicators.get("last_swing_high") or max(x["high"] for x in rows[-100:]))
+    low = float(indicators.get("last_swing_low") or min(x["low"] for x in rows[-100:]))
+    if high <= low:
+        high = max(x["high"] for x in rows[-100:])
+        low = min(x["low"] for x in rows[-100:])
+    span = high - low
+    if span <= 0:
+        return None
+    atr = sum(x["high"] - x["low"] for x in rows[-14:]) / min(14, len(rows[-14:]))
+    buffer = max(atr * 0.15, price * 0.00015)
+    if direction == "CALL":
+        stop = low - buffer
+        tp1, tp2 = high + span * 0.272, high + span * 0.618
+        if tp1 <= price:
+            tp1, tp2 = price + max(price - stop, atr) * 1.272, price + max(price - stop, atr) * 1.618
+    else:
+        stop = high + buffer
+        tp1, tp2 = low - span * 0.272, low - span * 0.618
+        if tp1 >= price:
+            tp1, tp2 = price - max(stop - price, atr) * 1.272, price - max(stop - price, atr) * 1.618
+    return {
+        "stop_loss": round(stop, 2), "take_profit": round(tp1, 2),
+        "take_profit_2": round(tp2, 2), "fib_swing_high": round(high, 2),
+        "fib_swing_low": round(low, 2), "fib_extension_1": 1.272,
+        "fib_extension_2": 1.618,
+        "fib_38_2": indicators.get("fibonacci_38_2"),
+        "fib_50": indicators.get("fibonacci_50"),
+        "fib_61_8": indicators.get("fibonacci_61_8")
+    }
+
+
 async def collect_once():
-    global last_candle, last_wallet_update
-
-    # Consultas independentes. A Binance pode retornar HTTP 451 em algumas regiões
-    # do Render; Coinbase e Kraken mantêm o motor funcionando sem depender dela.
-    urls = [
-        ("binance", [
+    global last_evaluated_candle
+    endpoints = {
+        "binance": [
             BINANCE + "/api/v3/klines?symbol=BTCUSDT&interval=1m&limit=240",
-            BINANCE + "/api/v3/ticker/price?symbol=BTCUSDT",
-        ]),
-        ("coinbase", [
+            BINANCE + "/api/v3/ticker/price?symbol=BTCUSDT"],
+        "coinbase": [
             COINBASE + "/products/BTC-USD/candles?granularity=60",
-            COINBASE + "/products/BTC-USD/ticker",
-        ]),
-        ("kraken", [
+            COINBASE + "/products/BTC-USD/ticker"],
+        "kraken": [
             KRAKEN + "/OHLC?pair=XBTUSD&interval=1",
-            KRAKEN + "/Ticker?pair=XBTUSD",
-        ]),
-    ]
-    tasks = []
-    for _, pair in urls:
-        tasks.extend([_get(pair[0]), _get(pair[1])])
+            KRAKEN + "/Ticker?pair=XBTUSD"]
+    }
+    tasks = [_get(url) for pair in endpoints.values() for url in pair]
     results = await asyncio.gather(*tasks, return_exceptions=True)
-    source_results = {}
-    parsed = {}
-    for idx, (name, _) in enumerate(urls):
-        first, second = results[idx * 2], results[idx * 2 + 1]
-        source_results[name] = first if isinstance(first, Exception) else second
+    parsed, source_status = {}, {}
+    for i, source in enumerate(endpoints):
+        a, b = results[i * 2], results[i * 2 + 1]
         try:
-            if isinstance(first, Exception):
-                raise first
-            if isinstance(second, Exception):
-                raise second
-            if name == "binance":
-                parsed[name] = _binance_data(first, second)
-            elif name == "coinbase":
-                parsed[name] = _coinbase_data(first, second)
-            else:
-                parsed[name] = _kraken_data(first, second)
-            if len(parsed[name][1]) < 100:
+            if isinstance(a, Exception): raise a
+            if isinstance(b, Exception): raise b
+            parsed[source] = (_binance_parse(a, b) if source == "binance"
+                              else _coinbase_parse(a, b) if source == "coinbase"
+                              else _kraken_parse(a, b))
+            if len(parsed[source][1]) < 100:
                 raise ValueError("Histórico menor que 100 candles fechados")
+            source_status[source] = "live"
         except Exception as exc:
-            source_results[name] = exc
-            parsed.pop(name, None)
+            parsed.pop(source, None)
+            source_status[source] = _status(exc)
 
-    # Preferência Binance, Coinbase e por último Kraken.
-    selected = next((name for name in ("binance", "coinbase", "kraken") if name in parsed), None)
-    if selected is None:
-        reasons = {name: _status(source_results[name]) for name, _ in urls}
-        state.update({"status": "degraded", "error": "Nenhuma exchange entregou candles BTC válidos",
-                      "sources": reasons})
+    selected = next((x for x in ("binance", "coinbase", "kraken") if x in parsed), None)
+    if not selected:
+        state.update({"status": "degraded", "error": "Nenhuma exchange forneceu candles válidos",
+                      "sources": source_status})
         return
-
     price, rows = parsed[selected]
-    df = pd.DataFrame(rows)
-    if len(df) < 100 or price <= 0:
-        state.update({"status": "degraded", "error": "Histórico BTC insuficiente ou preço inválido"})
-        return
+    if price <= 0:
+        raise ValueError("Preço BTC inválido")
 
-    # Fontes auxiliares nunca bloqueiam o preço e a estratégia primária.
-    depth_result, hyper_result = await asyncio.gather(
-        _get(BINANCE + "/api/v3/depth?symbol=BTCUSDT&limit=100"),
-        _post(HYPERLIQUID, {"type": "metaAndAssetCtxs"}),
-        return_exceptions=True,
-    )
-    book_imbalance = None
-    bid_qty = ask_qty = None
-    if not isinstance(depth_result, Exception):
-        try:
-            bids = [(float(x[0]), float(x[1])) for x in depth_result.get("bids", [])]
-            asks = [(float(x[0]), float(x[1])) for x in depth_result.get("asks", [])]
-            bid_qty, ask_qty = sum(q for _, q in bids), sum(q for _, q in asks)
-            total = bid_qty + ask_qty
-            book_imbalance = (bid_qty - ask_qty) / total if total else 0.0
-        except (TypeError, ValueError, AttributeError):
-            depth_result = ValueError("Livro de ofertas inválido")
+    if selected == "binance":
+        book_url = BINANCE + "/api/v3/depth?symbol=BTCUSDT&limit=5000"
+        trades_url = BINANCE + "/api/v3/aggTrades?symbol=BTCUSDT&limit=1000"
+    elif selected == "coinbase":
+        book_url = COINBASE + "/products/BTC-USD/book?level=2"
+        trades_url = COINBASE + "/products/BTC-USD/matches?limit=100"
+    else:
+        book_url = KRAKEN + "/Depth?pair=XBTUSD&count=500"
+        trades_url = KRAKEN + "/Trades?pair=XBTUSD"
 
-    funding = open_interest = None
-    if not isinstance(hyper_result, Exception):
+    book_raw, trades_raw = await asyncio.gather(_get(book_url), _get(trades_url), return_exceptions=True)
+    book = {}
+    aggressors = {}
+    if not isinstance(book_raw, Exception):
         try:
-            idx = next((i for i, a in enumerate(hyper_result[0].get("universe", []))
-                        if a.get("name") == "BTC"), None)
-            if idx is not None and idx < len(hyper_result[1]):
-                funding = float(hyper_result[1][idx].get("funding", 0) or 0)
-                open_interest = float(hyper_result[1][idx].get("openInterest", 0) or 0)
-        except (IndexError, TypeError, ValueError, AttributeError):
-            hyper_result = ValueError("Resposta Hyperliquid fora do formato esperado")
+            book = _parse_book(selected, book_raw)
+        except Exception as exc:
+            book_raw = exc
+    if not isinstance(trades_raw, Exception):
+        try:
+            aggressors = _parse_trades(selected, trades_raw)
+        except Exception as exc:
+            trades_raw = exc
 
     analysis = analyze_candles(rows)
-    atr = float((df.high - df.low).tail(14).mean())
+    indicators = analysis.get("indicators") or {}
     direction = str(analysis.get("direction", "NEUTRO")).upper()
     candle_id = int(rows[-1]["open_time"])
-    opposing_book = book_imbalance is not None and (
-        (direction == "CALL" and book_imbalance <= -0.20) or
-        (direction == "PUT" and book_imbalance >= 0.20)
-    )
-    if (analysis.get("ready") and direction in ("CALL", "PUT") and atr > 0
-            and not opposing_book and candle_id != last_candle):
-        distance = atr * 1.2
-        signals.insert(0, {
-            "id": "BTC:" + str(candle_id), "symbol": "BTCUSD",
-            "direction": "COMPRA" if direction == "CALL" else "VENDA",
-            "entry": round(price, 2),
-            "stop_loss": round(price - distance if direction == "CALL" else price + distance, 2),
-            "take_profit": round(price + atr * 2 if direction == "CALL" else price - atr * 2, 2),
-            "confidence": int(analysis.get("confidence", 0) or 0),
-            "strategy": "PURPLE_SIGNAL_GITHUB_MAIN",
-            "strategy_version": (analysis.get("indicators") or {}).get("strategy_version", "UNKNOWN"),
-            "book_imbalance": round(book_imbalance, 4) if book_imbalance is not None else None,
-            "timestamp": datetime.now(timezone.utc).isoformat(),
-            "source": selected.upper() + (" + Hyperliquid" if funding is not None else ""),
-            "status": "PAPER_SIGNAL", "orders_enabled": False,
-        })
-        del signals[100:]
-        last_candle = candle_id
+    imbalance = book.get("imbalance")
+    flow_delta = aggressors.get("delta_btc")
+    book_opposes = imbalance is not None and (
+        (direction == "CALL" and imbalance < -0.12) or
+        (direction == "PUT" and imbalance > 0.12))
+    tape_opposes = flow_delta is not None and (
+        (direction == "CALL" and flow_delta < 0) or
+        (direction == "PUT" and flow_delta > 0))
+    levels = _fib_targets(direction, price, indicators, rows) if direction in ("CALL", "PUT") else None
 
-    source_map = {name: _status(source_results[name]) for name, _ in urls}
-    source_map["selected_price_and_candles"] = selected
-    source_map["binance_order_book"] = _status(depth_result)
-    source_map["hyperliquid"] = _status(hyper_result)
-    # Estado LIVE depende da fonte principal de preço/candles; auxiliares são opcionais.
+    # Cada candle fechado só pode ser avaliado uma vez; elimina sinais duplicados/inversões no mesmo M1.
+    if candle_id != last_evaluated_candle:
+        last_evaluated_candle = candle_id
+        if (analysis.get("ready") and direction in ("CALL", "PUT") and levels
+                and not book_opposes and not tape_opposes):
+            signal = {
+                "id": "BTC:" + str(candle_id), "candle_id": candle_id,
+                "symbol": "BTCUSD", "direction": "COMPRA" if direction == "CALL" else "VENDA",
+                "entry": round(price, 2), **levels,
+                "confidence": int(analysis.get("confidence", 0) or 0),
+                "strategy": "PURPLE_SIGNAL_GITHUB_MAIN",
+                "strategy_version": indicators.get("strategy_version", "UNKNOWN"),
+                "strategy_reason": analysis.get("reason"),
+                "fib_zone": indicators.get("fibonacci_zone"),
+                "book_imbalance": imbalance,
+                "aggressor": aggressors.get("dominant_aggressor"),
+                "flow_delta_btc": flow_delta,
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+                "status": "PAPER_SIGNAL", "orders_enabled": False
+            }
+            if signal["id"] not in signal_ids:
+                signal_ids.add(signal["id"])
+                signals.insert(0, signal)
+                del signals[50:]
+
+    source_status.update({
+        "price_and_candles": selected,
+        "order_book": _status(book_raw),
+        "executed_trades": _status(trades_raw)
+    })
     state.update({
         "status": "live", "last_update": datetime.now(timezone.utc).isoformat(),
         "price": price, "price_source": selected.upper(),
-        "coinbase_price": parsed.get("coinbase", (None, []))[0],
-        "book_imbalance": round(book_imbalance, 4) if book_imbalance is not None else None,
-        "bid_depth_btc": round(bid_qty, 4) if bid_qty is not None else None,
-        "ask_depth_btc": round(ask_qty, 4) if ask_qty is not None else None,
-        "hyperliquid_funding": funding, "hyperliquid_open_interest": open_interest,
-        "wallets": {}, "candles_loaded": len(df),
+        "candles_loaded": len(rows),
         "strategy_direction": direction,
         "strategy_confidence": int(analysis.get("confidence", 0) or 0),
         "strategy_ready": bool(analysis.get("ready")),
         "strategy_reason": analysis.get("reason"),
+        "strategy_version": indicators.get("strategy_version", "UNKNOWN"),
+        "fibonacci": {
+            "zone": indicators.get("fibonacci_zone"),
+            "retracement_38_2": indicators.get("fibonacci_38_2"),
+            "retracement_50": indicators.get("fibonacci_50"),
+            "retracement_61_8": indicators.get("fibonacci_61_8"),
+            "swing_high": indicators.get("last_swing_high"),
+            "swing_low": indicators.get("last_swing_low")
+        },
+        "book": book, "aggressors": aggressors,
+        "book_opposes_strategy": bool(book_opposes),
+        "tape_opposes_strategy": bool(tape_opposes),
+        "signals_count": len(signals),
         "orders_enabled": False, "mode": "PAPER_ONLY",
-        "error": None, "sources": source_map,
+        "error": None, "sources": source_status
     })
 
 
@@ -224,6 +311,5 @@ async def run_btc_collector():
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            state.update({"status": "degraded",
-                          "error": type(exc).__name__ + ": " + str(exc)[:240]})
+            state.update({"status": "degraded", "error": type(exc).__name__ + ": " + str(exc)[:220]})
         await asyncio.sleep(12)
