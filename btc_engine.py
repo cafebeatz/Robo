@@ -220,17 +220,19 @@ def _fib_targets(direction, price, indicators, rows):
     buffer = max(atr * 0.15, price * 0.00015)
     if direction == "CALL":
         stop = low - buffer
-        tp1, tp2 = high + span * 0.272, high + span * 0.618
+        tp1, tp2, tp3 = high + span * 0.272, high + span * 0.618, high + span
         if tp1 <= price:
-            tp1, tp2 = price + max(price - stop, atr) * 1.272, price + max(price - stop, atr) * 1.618
+            risk_unit = max(price - stop, atr)
+            tp1, tp2, tp3 = price + risk_unit * 1.272, price + risk_unit * 1.618, price + risk_unit * 2.0
     else:
         stop = high + buffer
-        tp1, tp2 = low - span * 0.272, low - span * 0.618
+        tp1, tp2, tp3 = low - span * 0.272, low - span * 0.618, low - span
         if tp1 >= price:
-            tp1, tp2 = price - max(stop - price, atr) * 1.272, price - max(stop - price, atr) * 1.618
+            risk_unit = max(stop - price, atr)
+            tp1, tp2, tp3 = price - risk_unit * 1.272, price - risk_unit * 1.618, price - risk_unit * 2.0
     return {
         "stop_loss": round(stop, 2), "take_profit": round(tp1, 2),
-        "take_profit_2": round(tp2, 2), "take_profit_3": round((high + span) if direction == "CALL" else (low - span), 2), "fib_swing_high": round(high, 2),
+        "take_profit_2": round(tp2, 2), "take_profit_3": round(tp3, 2), "fib_swing_high": round(high, 2),
         "fib_swing_low": round(low, 2), "fib_extension_1": 1.272,
         "fib_extension_2": 1.618, "fib_extension_3": 2.0,
         "fib_38_2": indicators.get("fibonacci_38_2"),
