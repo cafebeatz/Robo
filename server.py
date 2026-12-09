@@ -19,6 +19,7 @@ from starlette.middleware.cors import CORSMiddleware
 from strategy import analyze_candles
 from btc_engine import state as btc_state, signals as btc_signals, run_btc_collector
 from b3_sources import state as b3_provider_state, run_collector as run_b3_provider_collector
+from cedro_feed import CedroFeed
 
 ROOT_DIR = Path(__file__).resolve().parent
 MAX_TICK_AGE_MS = int(os.getenv("B3_MAX_TICK_AGE_MS", "10000"))
@@ -40,6 +41,7 @@ clients = set()
 lock = asyncio.Lock()
 btc_collector_task = None
 b3_provider_task = None
+cedro_feed = CedroFeed()
 ingested = 0
 rejected = 0
 
@@ -416,6 +418,18 @@ async def _broadcast(message: dict):
         clients.discard(ws)
 
 
+async def _ingest_cedro_tick(tick: dict):
+    """Normaliza negócio Cedro e reutiliza as validações do endpoint oficial."""
+    secret = os.getenv("B3_INGEST_KEY", "")
+    if not secret:
+        return
+    try:
+        await ingest_tick(TickIn(**tick), secret)
+    except HTTPException as exc:
+        if exc.status_code not in (409, 422):
+            raise
+
+
 @app.on_event("startup")
 async def startup():
     global btc_collector_task, b3_provider_task
@@ -425,11 +439,14 @@ async def startup():
     await asyncio.to_thread(_load_persisted_b3_config)
     if b3_provider_task is None or b3_provider_task.done():
         b3_provider_task = asyncio.create_task(run_b3_provider_collector())
+    loop = asyncio.get_running_loop()
+    await asyncio.to_thread(cedro_feed.start, loop, _ingest_cedro_tick)
 
 
 @app.on_event("shutdown")
 async def shutdown():
     global btc_collector_task, b3_provider_task
+    await asyncio.to_thread(cedro_feed.stop)
     if btc_collector_task and not btc_collector_task.done():
         btc_collector_task.cancel()
         try:
@@ -559,6 +576,14 @@ async def ingest_tick_batch(payload: TickBatchIn, x_b3_ingest_key: str | None = 
 async def b3_integration_guide():
     return {
         "status": "ready_for_authorized_provider",
+        "native_cedro_adapter": {
+            "enabled_by_env": "CEDRO_FEED_ENABLED=true",
+            "credentials": ["CEDRO_USER", "CEDRO_PASSWORD"],
+            "symbols_env": "CEDRO_SYMBOLS (ex.: WINZ26,WDOZ26)",
+            "realtime_env": "CEDRO_ACTIVE_REALTIME=true",
+            "commands": "GQT <symbol> S",
+            "notes": "Conector oficial cd3_connector; exige permissão RealTime e assinatura que inclua fita de negócios GQT."
+        },
         "single_tick_endpoint": "/api/b3/tick",
         "batch_endpoint": "/api/b3/tick/batch",
         "method": "POST",
@@ -660,6 +685,7 @@ async def b3_status():
         "ticks_rejected": rejected, "signals_count": len(signals),
         "strategy": "PURPLE_SIGNAL_GITHUB_MAIN",
         "strategy_version": "V18_B3_CONTEXT_TRIGGER_RSI_KDJ_CROSS",
+        "cedro": cedro_feed.get_status(),
         "auxiliary_providers": {"status_endpoint": "/api/b3/providers", "signals_enabled": False, "note": "Referências auxiliares não alimentam candles M1."},
         "config_endpoint": "/api/b3/config", "config_updated_at": b3_config_updated_at,
         "active_config": {"symbol": b3_config["symbol"], "feed_symbol": b3_config["feed_symbol"],
