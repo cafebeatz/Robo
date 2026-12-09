@@ -317,11 +317,22 @@ def _evaluate_closed_candle(symbol: str, closed_candle: dict) -> Optional[dict]:
     entry = float(closed_candle["close"])
     tick_size = float(b3_config["tick_size"])
     stop_distance = atr * STOP_ATR
-    target_distance = stop_distance * float(b3_config["rr"])
     stop = entry - stop_distance if direction == "COMPRA" else entry + stop_distance
-    target = entry + target_distance if direction == "COMPRA" else entry - target_distance
+    swing_high = float(indicators.get("last_swing_high") or max(c["high"] for c in completed[-80:]))
+    swing_low = float(indicators.get("last_swing_low") or min(c["low"] for c in completed[-80:]))
+    if swing_high <= swing_low:
+        swing_high = max(c["high"] for c in completed[-80:])
+        swing_low = min(c["low"] for c in completed[-80:])
+    fib_span = max(swing_high - swing_low, atr)
+    if direction == "COMPRA":
+        fib_base = swing_high
+        fib_targets = [fib_base + fib_span * x for x in (0.272, 0.618, 1.0)]
+    else:
+        fib_base = swing_low
+        fib_targets = [fib_base - fib_span * x for x in (0.272, 0.618, 1.0)]
     stop = round(round(stop / tick_size) * tick_size, 8)
-    target = round(round(target / tick_size) * tick_size, 8)
+    fib_targets = [round(round(value / tick_size) * tick_size, 8) for value in fib_targets]
+    target = fib_targets[0]
     per_contract_risk = abs(entry - stop) * float(b3_config["point_value"]) + 2 * float(b3_config["cost_per_contract"])
     lot = min(int(b3_config["max_lot"]), int(float(b3_config["risk_per_trade"]) / per_contract_risk)) if per_contract_risk > 0 else 0
     if lot < 1:
@@ -332,7 +343,12 @@ def _evaluate_closed_candle(symbol: str, closed_candle: dict) -> Optional[dict]:
     return {
         "id": f"{symbol}:{candle_id}", "candle_id": candle_id,
         "symbol": symbol, "direction": direction, "entry": round(entry, 2),
-        "stop_loss": round(stop, 2), "take_profit": round(target, 2),
+        "stop_loss": round(stop, 2), "take_profit": round(target, 2), "take_profit_2": round(fib_targets[1], 2),
+        "take_profit_3": round(fib_targets[2], 2),
+        "fib_extension_1": 1.272, "fib_extension_2": 1.618, "fib_extension_3": 2.0,
+        "fib_swing_high": round(swing_high, 2), "fib_swing_low": round(swing_low, 2),
+        "candle_history": [{**c, "time": int(c["ts_ms"] // 1000)} for c in completed[-80:]],
+        "signal_candle_time": int(candle_id // 1000),
         "atr_1m": round(atr, 2), "risk_points": round(stop_distance, 2),
         "reward_points": round(target_distance, 2), "rr": round(float(b3_config["rr"]), 2),
         "timeframe": "M1", "status": "PAPER_SIGNAL", "orders_enabled": False,
@@ -491,6 +507,12 @@ async def ingest_tick(payload: TickIn, x_b3_ingest_key: str | None = Header(defa
         last_tick[symbol] = tick
         ingested += 1
         signal = _evaluate_closed_candle(symbol, closed) if closed else None
+        if closed:
+            for existing in signals.values():
+                if existing.get("symbol") == symbol and closed["ts_ms"] > existing.get("candle_id", 0):
+                    history = existing.setdefault("candle_history", [])
+                    history.append({**closed, "time": int(closed["ts_ms"] // 1000)})
+                    existing["candle_history"] = history[-240:]
         if signal:
             signals[signal["id"]] = signal
             if len(signals) > MAX_SIGNALS:
