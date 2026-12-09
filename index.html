@@ -296,6 +296,7 @@ async function saveConfig() {
   renderConfig(data.config);
   $("configNotice").textContent="Configurações salvas nesta instância em "+new Date(data.updated_at).toLocaleString("pt-BR")+".";
   $("configNotice").className="notice ok";
+  $("cfg_key").value="";
   refresh();
 }
 
