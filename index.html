@@ -21,7 +21,16 @@ button,input{font:inherit}button{cursor:pointer;border:1px solid var(--line);bac
 footer{max-width:1440px;margin:0 auto;padding:0 26px 28px;color:var(--muted);font-size:11px}
 @media(max-width:850px){.s8,.s4,.s6{grid-column:span 12}.hero{display:block}.hero .actions{margin-top:14px}}
 @media(max-width:560px){header{padding:0 14px}.top .pill{display:none}main{padding:15px}.stats{grid-template-columns:repeat(2,1fr)}}
-</style>
+
+.config-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:14px}
+.config-grid label,.config-actions label{display:flex;flex-direction:column;gap:5px;color:var(--muted);font-size:11px}
+.config-grid input,.config-grid select,.config-actions input{min-width:0;width:100%;background:#07141f;border:1px solid var(--line);color:var(--text);padding:9px;border-radius:8px}
+.config-flags{display:flex;flex-wrap:wrap;gap:18px;margin:14px 0;color:var(--muted);font-size:12px}
+.config-flags label{display:flex;align-items:center;gap:8px}.config-flags input{width:auto}
+.config-actions{display:flex;align-items:end;gap:10px;flex-wrap:wrap}.config-actions label{min-width:240px;flex:1}
+@media(max-width:850px){.config-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:560px){.config-grid{grid-template-columns:1fr}.config-actions button{width:100%}}
+\n</style>
 </head>
 <body>
 <header><div class="brand"><div class="logo">B3</div><div>B3 RADAR<small>ANÁLISE DE MERCADO • WIN / WDO / BTC</small></div></div><div class="top"><span class="pill"><i class="dot" id="apiDot"></i><span id="apiState">API aguardando</span></span><span class="pill" id="streamState">STREAM OFFLINE</span></div></header>
@@ -29,7 +38,53 @@ footer{max-width:1440px;margin:0 auto;padding:0 26px 28px;color:var(--muted);fon
 <div class="hero"><div><div class="eyebrow">BOLSA BRASILEIRA • DADOS DE MERCADO</div><h1>Painel de análise B3</h1><p>Monitoramento de contratos futuros, fluxo de ticks e sinais técnicos em modo paper.</p></div><div class="actions"><button id="refresh">Atualizar dados</button><button id="reconnect">Reconectar stream</button></div></div>
 <div class="grid">
 <section class="card s12"><h2>Estado do mercado</h2><div class="stats"><div class="stat"><b id="mode">—</b><span>MODO DE OPERAÇÃO</span></div><div class="stat"><b id="tickCount">0</b><span>TICKS RECEBIDOS</span></div><div class="stat"><b id="signalCount">0</b><span>SINAIS GERADOS</span></div><div class="stat"><b id="latency">—</b><span>LATÊNCIA DO FEED</span></div></div><div id="feedNotice" class="notice">Consultando estado do feed B3…</div></section>
-<section class="card s4"><h2>Conexão da API</h2><label class="small muted" for="apiBase">ENDEREÇO BASE DA API</label><input id="apiBase" placeholder="Deixe vazio para usar este domínio"><div class="actions" style="margin-top:10px"><button id="saveApi">Aplicar endereço</button></div><p class="small muted">Rotas utilizadas: /api/b3/status, /api/b3/signals e /api/b3/stream.</p><div class="notice">A chave de ingestão não é solicitada nem exibida neste painel. Configure B3_INGEST_KEY somente no ambiente seguro do servidor e no adaptador autorizado.</div></section>
+
+<section class="card s12" id="mesaConfig">
+<h2>Configurações sincronizadas • Mesa B3</h2>
+<p class="small muted">Parâmetros compatíveis com StrategyConfig do projeto Base44. Salvar envia os parâmetros para esta instância do B3 Radar.</p>
+<div class="config-grid">
+<label>Contrato principal<input id="cfg_symbol" value="WINZ26" maxlength="8"></label>
+<label>Fonte selecionada<select id="cfg_feed_source"><option value="b3">B3</option><option value="yahoo">Yahoo Finance</option><option value="binance">Binance</option><option value="brapi">brapi</option><option value="off">Desligado</option></select></label>
+<label>Código do feed<input id="cfg_feed_symbol" placeholder="Vazio = contrato principal"></label>
+<label>Tick size (pts)<input id="cfg_tick_size" type="number" min="0.01" step="0.01" value="5"></label>
+<label>Valor do ponto (R$)<input id="cfg_point_value" type="number" min="0" step="0.01" value="0.2"></label>
+<label>Risco por operação (R$)<input id="cfg_risk_per_trade" type="number" min="1" step="1" value="200"></label>
+<label>Limite de perda diária (R$)<input id="cfg_daily_loss_limit" type="number" min="0" step="1" value="600"></label>
+<label>Máximo de sinais por dia<input id="cfg_max_trades" type="number" min="1" step="1" value="4"></label>
+<label>Lote máximo<input id="cfg_max_lot" type="number" min="1" step="1" value="20"></label>
+<label>Custo por contrato/ponta (R$)<input id="cfg_cost_per_contract" type="number" min="0" step="0.01" value="0.2"></label>
+<label>Relação risco/retorno<input id="cfg_rr" type="number" min="0.1" step="0.1" value="2"></label>
+<label>Cooldown (min)<input id="cfg_cooldown_min" type="number" min="0" step="1" value="3"></label>
+<label>Início da sessão<input id="cfg_session_start" type="time" value="09:05"></label>
+<label>Fim da sessão<input id="cfg_session_end" type="time" value="17:45"></label>
+<label>Confluência mínima (tendência)<input id="cfg_min_confluence_trend" type="number" min="0" max="1" step="0.01" value="0.62"></label>
+<label>Confluência mínima (reversão)<input id="cfg_min_confluence_reversal" type="number" min="0" max="1" step="0.01" value="0.72"></label>
+<label>Peso contexto<input id="cfg_w_context" type="number" min="0" max="1" step="0.01" value="0.35"></label>
+<label>Peso gatilho<input id="cfg_w_trigger" type="number" min="0" max="1" step="0.01" value="0.3"></label>
+<label>Peso book<input id="cfg_w_book" type="number" min="0" max="1" step="0.01" value="0.15"></label>
+<label>Peso agentes<input id="cfg_w_agents" type="number" min="0" max="1" step="0.01" value="0.2"></label>
+<label>J compra<input id="cfg_j_high" type="number" step="1" value="100"></label>
+<label>J venda<input id="cfg_j_low" type="number" step="1" value="0"></label>
+<label>K compra<input id="cfg_k_high" type="number" step="1" value="80"></label>
+<label>K venda<input id="cfg_k_low" type="number" step="1" value="20"></label>
+<label>RSI compra<input id="cfg_rsi_high" type="number" step="1" value="70"></label>
+<label>RSI venda<input id="cfg_rsi_low" type="number" step="1" value="30"></label>
+<label>Imbalance manual<input id="cfg_book_imbalance" type="number" min="-1" max="1" step="0.01" value="0"></label>
+<label>Saldo agentes manual<input id="cfg_agents_net" type="number" min="-1" max="1" step="0.01" value="0"></label>
+</div>
+<div class="config-flags">
+<label><input id="cfg_use_book" type="checkbox"> Usar book (exige book B3 real conectado)</label>
+<label><input id="cfg_use_agents" type="checkbox"> Usar agentes (exige feed de agentes conectado)</label>
+</div>
+<div class="config-actions">
+<label>Chave B3_CONFIG_KEY<input id="cfg_key" type="password" autocomplete="off" placeholder="Chave configurada no Render"></label>
+<button id="saveConfig">Salvar configurações no servidor</button>
+<button id="reloadConfig">Recarregar do servidor</button>
+</div>
+<div id="configNotice" class="notice warn">Carregando configurações…</div>
+<p class="small muted">Limitações atuais: book e agentes ainda não têm fontes reais conectadas; pesos e limites RSI/KDJ são armazenados, mas ainda não alteram strategy.py. O limite de perda diária é apenas cadastrado porque não há P&amp;L confirmado de ordens. A fonte escolhida não cria automaticamente um feed de ticks: WIN/WDO ainda precisa chegar por POST /api/b3/tick.</p>
+</section>
+\n<section class="card s4"><h2>Conexão da API</h2><label class="small muted" for="apiBase">ENDEREÇO BASE DA API</label><input id="apiBase" placeholder="Deixe vazio para usar este domínio"><div class="actions" style="margin-top:10px"><button id="saveApi">Aplicar endereço</button></div><p class="small muted">Rotas utilizadas: /api/b3/status, /api/b3/signals e /api/b3/stream.</p><div class="notice">A chave de ingestão não é solicitada nem exibida neste painel. Configure B3_INGEST_KEY somente no ambiente seguro do servidor e no adaptador autorizado.</div></section>
 <section class="card s8"><h2>Contratos monitorados</h2><div id="symbols"><div class="empty">Aguardando ticks autorizados de WIN ou WDO.</div></div></section>
 <section class="card s12" id="btcPanel"><h2>Bitcoin • BTCUSDT | Estratégia Purple Signal</h2>
 <div class="stats">
@@ -77,7 +132,52 @@ function fmt(value, digits = 2) {
 function esc(value) {
   return String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
-async function loadStatus() {
+
+const CFG_FIELDS = {
+  text: ["symbol","feed_source","feed_symbol","session_start","session_end"],
+  number: ["tick_size","point_value","risk_per_trade","daily_loss_limit","max_trades","max_lot","cost_per_contract","rr","cooldown_min","min_confluence_trend","min_confluence_reversal","w_context","w_trigger","w_book","w_agents","j_high","j_low","k_high","k_low","rsi_high","rsi_low","book_imbalance","agents_net"],
+  boolean: ["use_book","use_agents"]
+};
+function renderConfig(cfg) {
+  for (const key of CFG_FIELDS.text) { const el=$("cfg_"+key); if(el) el.value=cfg[key] ?? ""; }
+  for (const key of CFG_FIELDS.number) { const el=$("cfg_"+key); if(el) el.value=cfg[key] ?? 0; }
+  for (const key of CFG_FIELDS.boolean) { const el=$("cfg_"+key); if(el) el.checked=Boolean(cfg[key]); }
+}
+function readConfigForm() {
+  const cfg={};
+  for (const key of CFG_FIELDS.text) cfg[key]=$("cfg_"+key).value.trim();
+  for (const key of CFG_FIELDS.number) cfg[key]=Number($("cfg_"+key).value);
+  for (const key of CFG_FIELDS.boolean) cfg[key]=$("cfg_"+key).checked;
+  return cfg;
+}
+async function loadConfig() {
+  const response=await fetch(endpoint("/api/b3/config"),{cache:"no-store"});
+  if(!response.ok) throw new Error("Configuração HTTP "+response.status);
+  const data=await response.json();
+  renderConfig(data.config||{});
+  const integration=data.integration||{};
+  const notes=[];
+  if(!integration.book_available) notes.push("book não conectado");
+  if(!integration.agents_available) notes.push("agentes não conectados");
+  if(!integration.daily_loss_enforcement) notes.push("perda diária sem P&L");
+  $("configNotice").textContent="Configuração carregada"+(data.updated_at?" • salva em "+new Date(data.updated_at).toLocaleString("pt-BR"):" • padrão inicial")+". "+notes.join(" • ")+" • configuração volátil (reinício restaura padrões).";
+  $("configNotice").className="notice warn";
+}
+async function saveConfig() {
+  const key=$("cfg_key").value.trim();
+  if(!key){$("configNotice").textContent="Informe a B3_CONFIG_KEY configurada no Render.";return;}
+  const response=await fetch(endpoint("/api/b3/config"),{
+    method:"PUT",headers:{"Content-Type":"application/json","X-B3-Config-Key":key},
+    body:JSON.stringify({config:readConfigForm()})
+  });
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok) throw new Error(data.detail||("Falha HTTP "+response.status));
+  renderConfig(data.config);
+  $("configNotice").textContent="Configurações salvas nesta instância em "+new Date(data.updated_at).toLocaleString("pt-BR")+".";
+  $("configNotice").className="notice ok";
+  refresh();
+}
+\nasync function loadStatus() {
   const response = await fetch(endpoint('/api/b3/status'), {cache:'no-store'});
   if (!response.ok) throw new Error('B3 HTTP ' + response.status);
   const data = await response.json();
@@ -238,7 +338,7 @@ function connectStream() {
     $('streamState').textContent = 'STREAM INDISPONÍVEL';
   }
 }
-$('saveApi').onclick = () => {
+$('saveConfig').onclick = () => saveConfig().catch(error => { $('configNotice').textContent=error.message; $('configNotice').className='notice bad'; });\n$('reloadConfig').onclick = () => loadConfig().catch(error => { $('configNotice').textContent=error.message; $('configNotice').className='notice bad'; });\n$('saveApi').onclick = () => {
   localStorage.setItem('b3_api_base', base());
   refresh();
   connectStream();
