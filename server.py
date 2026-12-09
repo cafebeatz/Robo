@@ -28,7 +28,7 @@ from starlette.middleware.cors import CORSMiddleware
 
 from broker import (
     SIM_PAYOUT, TIMEFRAME_SECONDS, BrokerSession, check_trade, connect_broker, disconnect_broker,
-    get_candles, get_candles_many, place_trade, refresh_balance,
+    get_candles, get_candles_many, refresh_balance,
 )
 from strategy import analyze_candles, sma
 from b3_analyzer import router as b3_router
@@ -180,19 +180,6 @@ def _signal_doc(user_id: str, best: dict, tf: str, session: BrokerSession) -> di
     }
 
 
-async def _auto_trade(state: dict, session: BrokerSession, doc: dict) -> None:
-    amount = float(state["amount"])
-    try:
-        order_id = await place_trade(session, doc["asset"], doc["direction"], amount, doc["timeframe"])
-        doc["trade"] = {"order_id": order_id, "amount": amount, "status": "ABERTA", "profit": None}
-        state["message"] = f"Entrada automática: {doc['asset']} {doc['direction']} {session.currency} {amount:.2f}"
-    except ConnectionError:
-        raise
-    except Exception as e:  # noqa: BLE001
-        doc["trade"] = {"order_id": None, "amount": amount, "status": "ERRO", "error": str(e)[:200], "profit": None}
-        state["message"] = f"Falha na entrada automática: {str(e)[:120]}"
-
-
 async def _scan_loop(user_id: str) -> None:
     state = _state(user_id)
     session = _BROKER_SESSIONS.get(user_id)
@@ -227,8 +214,10 @@ async def _scan_loop(user_id: str) -> None:
                 if not same:
                     doc = _signal_doc(user_id, best, tf, session)
                     state["message"] = f"Novo sinal: {best['asset']} {best['direction']} ({best['confidence']}%)"
+                    # Execução exclusivamente analítica: nenhum envio de ordem é realizado.
+                    doc["trade"] = None
                     if state["auto_trade"]:
-                        await _auto_trade(state, session, doc)
+                        state["message"] = f"Sinal registrado para análise: {best['asset']} {best['direction']} ({best['confidence']}%). Envio de ordens desativado."
                     await db.signals.insert_one(doc)
             elif not results:
                 state["message"] = "Analisando mercado..."
