@@ -180,7 +180,6 @@ def _evaluate(symbol: str, tick: dict) -> dict | None:
         "exchange_ts": _now_iso(tick["exchange_ts_ms"]),
         "received_ts": _now_iso(tick["received_ts_ms"]),
         "feed_latency_ms": tick["feed_latency_ms"],
-        "processing_ms": tick["processing_ms"],
         "source": tick["source"],
     }
 
