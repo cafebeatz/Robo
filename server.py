@@ -14,6 +14,7 @@ import asyncio
 import logging
 import os
 import uuid
+from urllib.parse import urlsplit
 from contextlib import suppress
 from datetime import datetime, timedelta, timezone
 
@@ -37,9 +38,24 @@ from b3_analyzer import router as b3_router
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 logger = logging.getLogger("sinais")
 
-mongo_url = os.environ["MONGO_URL"]
-client = AsyncIOMotorClient(mongo_url)
-db = client[os.environ["DB_NAME"]]
+# Nunca registrar a URI completa: ela contém usuário e senha.
+mongo_url = os.environ.get("MONGO_URL", "").strip()
+db_name = os.environ.get("DB_NAME", "").strip()
+if not mongo_url:
+    raise RuntimeError("A variável MONGO_URL não está configurada no ambiente.")
+if not db_name:
+    raise RuntimeError("A variável DB_NAME não está configurada no ambiente.")
+
+_parsed_mongo_url = urlsplit(mongo_url)
+_mongo_hosts = _parsed_mongo_url.netloc.rsplit("@", 1)[-1]
+logger.info(
+    "MongoDB config: scheme=%s host(s)=%s database=%s",
+    _parsed_mongo_url.scheme or "indefinido",
+    _mongo_hosts or "não identificado",
+    db_name,
+)
+client = AsyncIOMotorClient(mongo_url, serverSelectionTimeoutMS=15000)
+db = client[db_name]
 
 JWT_SECRET = os.environ["JWT_SECRET"]
 JWT_ALG = "HS256"
@@ -516,6 +532,17 @@ async def seed_admin() -> None:
 
 @app.on_event("startup")
 async def _startup() -> None:
+    # Testa a conexão antes de criar índices/seed e registra a causa real no log.
+    try:
+        await client.admin.command("ping")
+        logger.info("MongoDB conectado com sucesso: database=%s", db_name)
+    except Exception:
+        logger.exception(
+            "Falha ao conectar ao MongoDB. Verifique MONGO_URL, DNS, rede e TLS; "
+            "o endereço/credenciais não foram registrados."
+        )
+        raise
+
     for coll, models in INDEXES.items():
         for m in models:
             with suppress(Exception):
