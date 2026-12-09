@@ -28,7 +28,7 @@ STOP_ATR = float(os.getenv("B3_STOP_ATR", "1.2"))
 TARGET_ATR = float(os.getenv("B3_TARGET_ATR", "2.0"))
 MAX_SIGNALS = 300
 
-app = FastAPI(title="B3 Radar", description="B3 e BTC em modo somente sinais.", version="2.0.0")
+app = FastAPI(title="BTC Signal Radar", description="Sinais de Bitcoin em modo paper.", version="2.1.0")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=False,
                    allow_methods=["*"], allow_headers=["*"])
 
@@ -432,31 +432,19 @@ async def _ingest_cedro_tick(tick: dict):
 
 @app.on_event("startup")
 async def startup():
-    global btc_collector_task, b3_provider_task
+    global btc_collector_task
+    # Temporariamente somente Bitcoin: B3/WIN/WDO/Cedro ficam fora do ciclo ativo.
     if btc_collector_task is None or btc_collector_task.done():
         btc_collector_task = asyncio.create_task(run_btc_collector())
-    await asyncio.to_thread(_connect_config_store)
-    await asyncio.to_thread(_load_persisted_b3_config)
-    if b3_provider_task is None or b3_provider_task.done():
-        b3_provider_task = asyncio.create_task(run_b3_provider_collector())
-    loop = asyncio.get_running_loop()
-    await asyncio.to_thread(cedro_feed.start, loop, _ingest_cedro_tick)
 
 
 @app.on_event("shutdown")
 async def shutdown():
-    global btc_collector_task, b3_provider_task
-    await asyncio.to_thread(cedro_feed.stop)
+    global btc_collector_task
     if btc_collector_task and not btc_collector_task.done():
         btc_collector_task.cancel()
         try:
             await btc_collector_task
-        except asyncio.CancelledError:
-            pass
-    if b3_provider_task and not b3_provider_task.done():
-        b3_provider_task.cancel()
-        try:
-            await b3_provider_task
         except asyncio.CancelledError:
             pass
 
