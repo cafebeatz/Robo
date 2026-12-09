@@ -561,7 +561,7 @@ async def b3_status():
         "symbols_count": len(feed), "fresh_symbols": fresh, "ticks_received": ingested,
         "ticks_rejected": rejected, "signals_count": len(signals),
         "strategy": "PURPLE_SIGNAL_GITHUB_MAIN",
-        "strategy_version": "V17_RSI14_DIRECTION_KDJ933_CONFIRMATION",
+        "strategy_version": "V18_B3_CONTEXT_TRIGGER_RSI_KDJ_CROSS",
         "auxiliary_providers": {"status_endpoint": "/api/b3/providers", "signals_enabled": False, "note": "Referências auxiliares não alimentam candles M1."},
         "config_endpoint": "/api/b3/config", "config_updated_at": b3_config_updated_at,
         "active_config": {"symbol": b3_config["symbol"], "feed_symbol": b3_config["feed_symbol"],
