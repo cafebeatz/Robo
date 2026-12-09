@@ -1,501 +1,40 @@
-"""
-Backend FastAPI - Gerador de Sinais IQ Option / PolariumBroker.
-Estratégia: MA9 x MA21 (direção) + MACD cruzamento (gatilho) + RSI + Agulhada do Didi (confirmação).
+"""B3 Radar - backend FastAPI independente.
+
+Toda a lógica do analisador B3 fica neste arquivo para o Render iniciar
+com: uvicorn server:app --host 0.0.0.0 --port $PORT
+
+Recebe ticks de um feed autorizado e gera sinais informativos PAPER.
+Não conecta ao Purple Signal, MongoDB, corretoras ou envia ordens.
 """
 from __future__ import annotations
 
-from dotenv import load_dotenv
+import asyncio
+import os
+import re
+import time
+from collections import defaultdict, deque
+from datetime import datetime, timezone
 from pathlib import Path
 
-ROOT_DIR = Path(__file__).parent
-load_dotenv(ROOT_DIR / ".env")
-
-import asyncio
-import logging
-import os
-import uuid
-from urllib.parse import urlsplit
-from contextlib import suppress
-from datetime import datetime, timedelta, timezone
-
-import bcrypt
-import pandas as pd
-import jwt
-from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, Response
-from motor.motor_asyncio import AsyncIOMotorClient
-from pydantic import BaseModel, EmailStr, Field
-from pymongo import ASCENDING, DESCENDING, IndexModel
+from fastapi import FastAPI, Header, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, JSONResponse
+from pydantic import BaseModel, Field
 from starlette.middleware.cors import CORSMiddleware
 
-from broker import (
-    SIM_PAYOUT, TIMEFRAME_SECONDS, BrokerSession, check_trade, connect_broker, disconnect_broker,
-    get_candles, get_candles_many, refresh_balance,
+ROOT_DIR = Path(__file__).resolve().parent
+
+# Configurações B3
+MAX_TICK_AGE_MS = int(os.getenv("B3_MAX_TICK_AGE_MS", "2000"))
+LOOKBACK = 20
+ATR_PERIOD = 14
+STOP_ATR = float(os.getenv("B3_STOP_ATR", "1.2"))
+TARGET_ATR = float(os.getenv("B3_TARGET_ATR", "2.0"))
+
+app = FastAPI(
+    title="B3 Radar",
+    description="Analisador de mercado B3 em modo paper.",
+    version="1.0.0",
 )
-from strategy import analyze_candles, sma
-from b3_analyzer import router as b3_router
-
-# -------- Infra --------
-logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
-logger = logging.getLogger("sinais")
-
-# Nunca registrar a URI completa: ela contém usuário e senha.
-mongo_url = os.environ.get("MONGO_URL", "").strip()
-db_name = os.environ.get("DB_NAME", "").strip()
-if not mongo_url:
-    raise RuntimeError("A variável MONGO_URL não está configurada no ambiente.")
-if not db_name:
-    raise RuntimeError("A variável DB_NAME não está configurada no ambiente.")
-
-_parsed_mongo_url = urlsplit(mongo_url)
-_mongo_hosts = _parsed_mongo_url.netloc.rsplit("@", 1)[-1]
-logger.info(
-    "MongoDB config: scheme=%s host(s)=%s database=%s",
-    _parsed_mongo_url.scheme or "indefinido",
-    _mongo_hosts or "não identificado",
-    db_name,
-)
-client = AsyncIOMotorClient(mongo_url, serverSelectionTimeoutMS=15000)
-db = client[db_name]
-
-JWT_SECRET = os.environ["JWT_SECRET"]
-JWT_ALG = "HS256"
-ACCESS_MIN = 60 * 24  # 24h
-
-app = FastAPI(title="B3 Radar")
-@app.get("/")
-def index():
-    from fastapi.responses import FileResponse
-
-    return FileResponse(ROOT_DIR / "index.html", media_type="text/html")
-api = APIRouter(prefix="/api")
-
-
-# -------- Models --------
-class RegisterIn(BaseModel):
-    email: EmailStr
-    password: str = Field(min_length=6)
-    name: str = Field(min_length=1, max_length=80)
-
-
-class LoginIn(BaseModel):
-    email: EmailStr
-    password: str
-
-
-class BrokerConnectIn(BaseModel):
-    broker: str = Field(pattern="^(iqoption|polarium)$")
-    email: str = ""
-    password: str = ""
-    account_type: str = Field(default="demo", pattern="^(demo|real)$")
-    simulate: bool = False
-
-
-class ScanStartIn(BaseModel):
-    timeframe: str = Field(default="M1", pattern="^(M1|M5|M15)$")
-    min_confidence: int = Field(default=70, ge=50, le=99)
-    auto_trade: bool = False
-    amount: float = Field(default=2.0, ge=1, le=10000)
-
-
-# -------- Auth helpers --------
-def hash_password(password: str) -> str:
-    return bcrypt.hashpw(password.encode(), bcrypt.gensalt()).decode()
-
-
-def verify_password(password: str, hashed: str) -> bool:
-    try:
-        return bcrypt.checkpw(password.encode(), hashed.encode())
-    except Exception:
-        return False
-
-
-def make_token(user_id: str, email: str) -> str:
-    payload = {
-        "sub": user_id,
-        "email": email,
-        "exp": datetime.now(timezone.utc) + timedelta(minutes=ACCESS_MIN),
-        "iat": datetime.now(timezone.utc),
-    }
-    return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALG)
-
-
-async def get_current_user(request: Request) -> dict:
-    token = request.cookies.get("access_token")
-    if not token:
-        auth = request.headers.get("Authorization", "")
-        if auth.startswith("Bearer "):
-            token = auth[7:]
-    if not token:
-        raise HTTPException(status_code=401, detail="Não autenticado")
-    try:
-        payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALG])
-    except jwt.ExpiredSignatureError:
-        raise HTTPException(status_code=401, detail="Sessão expirada")
-    except jwt.InvalidTokenError:
-        raise HTTPException(status_code=401, detail="Token inválido")
-    user = await db.users.find_one({"id": payload["sub"]}, {"_id": 0, "password_hash": 0})
-    if not user:
-        raise HTTPException(status_code=401, detail="Usuário não encontrado")
-    return user
-
-
-def set_auth_cookie(response: Response, token: str) -> None:
-    response.set_cookie(
-        key="access_token",
-        value=token,
-        httponly=True,
-        secure=True,
-        samesite="none",
-        max_age=ACCESS_MIN * 60,
-        path="/",
-    )
-
-
-# -------- In-memory per-user state --------
-_BROKER_SESSIONS: dict[str, BrokerSession] = {}
-_SCAN_TASKS: dict[str, asyncio.Task] = {}
-_SCAN_STATE: dict[str, dict] = {}
-
-
-def _state(user_id: str) -> dict:
-    return _SCAN_STATE.setdefault(
-        user_id,
-        {
-            "running": False,
-            "timeframe": "M1",
-            "min_confidence": 70,
-            "auto_trade": False,
-            "amount": 2.0,
-            "last_scan_ts": None,
-            "best": None,
-            "ranking": [],
-            "candles": {},
-            "message": "Aguardando início do scanner",
-        },
-    )
-
-
-def _signal_doc(user_id: str, best: dict, tf: str, session: BrokerSession) -> dict:
-    now = datetime.now(timezone.utc)
-    return {
-        "id": str(uuid.uuid4()),
-        "user_id": user_id,
-        "asset": best["asset"],
-        "direction": best["direction"],
-        "confidence": best["confidence"],
-        "price": best["price"],
-        "timeframe": tf,
-        "broker": session.broker,
-        "simulated": session.simulated,
-        "account_type": session.account_type,
-        "indicators": best["indicators"],
-        "ts": now.isoformat(),
-        "expires_at": (now + timedelta(seconds=TIMEFRAME_SECONDS[tf])).isoformat(),
-        "result": "PENDENTE",
-        "trade": None,
-    }
-
-
-async def _scan_loop(user_id: str) -> None:
-    state = _state(user_id)
-    session = _BROKER_SESSIONS.get(user_id)
-    if not session:
-        state["running"] = False
-        state["message"] = "Nenhuma corretora conectada"
-        return
-
-    logger.info("Scanner user=%s broker=%s simulado=%s", user_id, session.broker, session.simulated)
-    while state["running"]:
-        try:
-            tf = state["timeframe"]
-            all_candles = await get_candles_many(session, session.assets, tf, count=120)
-            state["candles"] = all_candles
-            results = []
-            for asset, candles in all_candles.items():
-                analysis = analyze_candles(candles)
-                if analysis.get("ready") and analysis["direction"] != "NEUTRO":
-                    results.append({"asset": asset, **analysis})
-
-            results.sort(key=lambda r: r["confidence"], reverse=True)
-            state["ranking"] = results[:10]
-            state["last_scan_ts"] = datetime.now(timezone.utc).isoformat()
-            best = results[0] if results else None
-            state["best"] = best
-
-            if best and best["confidence"] >= state["min_confidence"]:
-                same = await db.signals.find_one({
-                    "user_id": user_id, "asset": best["asset"],
-                    "direction": best["direction"], "result": "PENDENTE",
-                })
-                if not same:
-                    doc = _signal_doc(user_id, best, tf, session)
-                    state["message"] = f"Novo sinal: {best['asset']} {best['direction']} ({best['confidence']}%)"
-                    # Execução exclusivamente analítica: nenhum envio de ordem é realizado.
-                    doc["trade"] = None
-                    if state["auto_trade"]:
-                        state["message"] = f"Sinal registrado para análise: {best['asset']} {best['direction']} ({best['confidence']}%). Envio de ordens desativado."
-                    await db.signals.insert_one(doc)
-            elif not results:
-                state["message"] = "Analisando mercado..."
-
-            await _settle_pending(user_id, session)
-            await asyncio.sleep(3.0)
-        except asyncio.CancelledError:
-            raise
-        except (ConnectionError, TimeoutError) as e:
-            logger.warning("Conexão perdida user=%s: %s", user_id, e)
-            state["running"] = False
-            session.connected = False
-            state["message"] = "Conexão com a corretora perdida. Reconecte a conta."
-            break
-        except Exception as e:  # noqa: BLE001
-            logger.exception("Erro no scan loop: %s", e)
-            await asyncio.sleep(2.0)
-
-    logger.info("Scanner parado user=%s", user_id)
-
-
-async def _stop_scan(user_id: str) -> None:
-    state = _state(user_id)
-    state["running"] = False
-    task = _SCAN_TASKS.pop(user_id, None)
-    if task and not task.done():
-        task.cancel()
-        with suppress(asyncio.CancelledError, Exception):
-            await task
-
-
-def _price_at_expiry(sig: dict, candles: list[dict]) -> float:
-    tf = TIMEFRAME_SECONDS[sig["timeframe"]]
-    exp_ts = int(datetime.fromisoformat(sig["expires_at"]).timestamp())
-    at = next((c for c in candles if c["ts"] == exp_ts // tf * tf), None)
-    if at:
-        return at["open"]
-    return candles[-1]["close"] if candles else sig["price"]
-
-
-async def _settle_pending(user_id: str, session: BrokerSession) -> None:
-    """WIN/LOSS: ordem real pelo resultado da corretora; senão pelo preço na expiração."""
-    now = datetime.now(timezone.utc)
-    pending = await db.signals.find(
-        {"user_id": user_id, "result": "PENDENTE", "expires_at": {"$lte": now.isoformat()}}, {"_id": 0}
-    ).to_list(50)
-    balance_changed = False
-    for sig in pending:
-        trade = sig.get("trade") or {}
-        if trade.get("order_id") and not sig["simulated"]:
-            res = await check_trade(session, trade["order_id"])
-            if not res.get("done"):
-                continue
-            result = {"win": "WIN", "loose": "LOSS"}.get(res["win"], "EMPATE")
-            update = {"result": result, "trade.status": "FECHADA", "trade.profit": res["profit"]}
-            balance_changed = True
-        else:
-            candles = _state(user_id)["candles"].get(sig["asset"]) or await get_candles(
-                session, sig["asset"], sig["timeframe"], count=60)
-            close = _price_at_expiry(sig, candles)
-            won = close > sig["price"] if sig["direction"] == "CALL" else close < sig["price"]
-            update = {"result": "WIN" if won else "LOSS", "close_price": close}
-            if trade.get("order_id"):
-                profit = round(trade["amount"] * SIM_PAYOUT, 2) if won else -trade["amount"]
-                if won:
-                    session.balance = round(session.balance + trade["amount"] + profit, 2)
-                update.update({"trade.status": "FECHADA", "trade.profit": profit})
-        await db.signals.update_one({"id": sig["id"]}, {"$set": update})
-    if balance_changed:
-        await refresh_balance(session)
-
-
-# -------- Routes: Auth --------
-@api.get("/")
-async def root():
-    return {"service": "B3 Radar", "status": "ok"}
-
-
-@api.post("/auth/register")
-async def register(payload: RegisterIn, response: Response):
-    email = payload.email.lower()
-    if await db.users.find_one({"email": email}):
-        raise HTTPException(status_code=400, detail="E-mail já cadastrado")
-    user = {
-        "id": str(uuid.uuid4()),
-        "email": email,
-        "name": payload.name,
-        "password_hash": hash_password(payload.password),
-        "role": "user",
-        "created_at": datetime.now(timezone.utc).isoformat(),
-    }
-    await db.users.insert_one(user)
-    token = make_token(user["id"], user["email"])
-    set_auth_cookie(response, token)
-    return {"token": token, "user": {"id": user["id"], "email": email, "name": user["name"], "role": "user"}}
-
-
-@api.post("/auth/login")
-async def login(payload: LoginIn, response: Response):
-    email = payload.email.lower()
-    user = await db.users.find_one({"email": email})
-    if not user or not verify_password(payload.password, user["password_hash"]):
-        raise HTTPException(status_code=401, detail="Credenciais inválidas")
-    token = make_token(user["id"], user["email"])
-    set_auth_cookie(response, token)
-    return {
-        "token": token,
-        "user": {"id": user["id"], "email": user["email"], "name": user["name"], "role": user.get("role", "user")},
-    }
-
-
-@api.post("/auth/logout")
-async def logout(response: Response):
-    response.delete_cookie("access_token", path="/")
-    return {"ok": True}
-
-
-@api.get("/auth/me")
-async def me(user=Depends(get_current_user)):
-    return {"user": user}
-
-
-# -------- Routes: Broker --------
-@api.post("/broker/connect")
-async def broker_connect(payload: BrokerConnectIn, user=Depends(get_current_user)):
-    # desconecta sessão antiga
-    old = _BROKER_SESSIONS.pop(user["id"], None)
-    if old:
-        await _stop_scan(user["id"])
-        disconnect_broker(old)
-    try:
-        session = await connect_broker(payload.broker, payload.email, payload.password, payload.account_type, payload.simulate)
-    except PermissionError as e:
-        raise HTTPException(status_code=401, detail=str(e))
-    except ConnectionError as e:
-        raise HTTPException(status_code=502, detail=str(e))
-    _BROKER_SESSIONS[user["id"]] = session
-    return _session_out(session)
-
-
-def _session_out(session: BrokerSession) -> dict:
-    return {
-        "broker": session.broker,
-        "connected": session.connected,
-        "simulated": session.simulated,
-        "account_type": session.account_type,
-        "balance": session.balance,
-        "currency": session.currency,
-        "message": session.message,
-        "assets_count": len(session.assets),
-    }
-
-
-@api.post("/broker/disconnect")
-async def broker_disconnect(user=Depends(get_current_user)):
-    await _stop_scan(user["id"])
-    state = _state(user["id"])
-    state["best"] = None
-    state["ranking"] = []
-    state["message"] = "Desconectado"
-
-    session = _BROKER_SESSIONS.pop(user["id"], None)
-    if session:
-        disconnect_broker(session)
-    return {"ok": True}
-
-
-@api.get("/broker/status")
-async def broker_status(user=Depends(get_current_user)):
-    session = _BROKER_SESSIONS.get(user["id"])
-    if not session:
-        return {"connected": False}
-    return _session_out(session)
-
-
-# -------- Routes: Scan --------
-@api.post("/scan/start")
-async def scan_start(payload: ScanStartIn, user=Depends(get_current_user)):
-    session = _BROKER_SESSIONS.get(user["id"])
-    if not session or not session.connected:
-        raise HTTPException(status_code=400, detail="Conecte uma corretora antes de iniciar a análise")
-    if payload.auto_trade and payload.amount > session.balance:
-        raise HTTPException(status_code=400, detail="Valor da entrada maior que o saldo")
-    state = _state(user["id"])
-    if state["running"]:
-        return {"ok": True, "message": "Scanner já em execução"}
-    state["running"] = True
-    state["timeframe"] = payload.timeframe
-    state["min_confidence"] = payload.min_confidence
-    state["auto_trade"] = payload.auto_trade
-    state["amount"] = payload.amount
-    state["message"] = "Iniciando varredura do mercado..."
-
-    old = _SCAN_TASKS.get(user["id"])
-    if old and not old.done():
-        old.cancel()
-    _SCAN_TASKS[user["id"]] = asyncio.create_task(_scan_loop(user["id"]))
-    return {"ok": True, "message": "Análise iniciada"}
-
-
-@api.post("/scan/stop")
-async def scan_stop(user=Depends(get_current_user)):
-    await _stop_scan(user["id"])
-    _state(user["id"])["message"] = "Scanner parado"
-    return {"ok": True}
-
-
-@api.get("/scan/state")
-async def scan_state(user=Depends(get_current_user)):
-    state = _state(user["id"])
-    return {
-        "running": state["running"],
-        "timeframe": state["timeframe"],
-        "min_confidence": state["min_confidence"],
-        "auto_trade": state["auto_trade"],
-        "amount": state["amount"],
-        "last_scan_ts": state["last_scan_ts"],
-        "best": state["best"],
-        "ranking": state["ranking"],
-        "message": state["message"],
-    }
-
-
-@api.get("/signals/history")
-async def signals_history(user=Depends(get_current_user), limit: int = 50):
-    cursor = db.signals.find({"user_id": user["id"]}, {"_id": 0}).sort("ts", DESCENDING).limit(limit)
-    items = await cursor.to_list(length=limit)
-    wins = await db.signals.count_documents({"user_id": user["id"], "result": "WIN"})
-    losses = await db.signals.count_documents({"user_id": user["id"], "result": "LOSS"})
-    total = wins + losses
-    agg = await db.signals.aggregate([
-        {"$match": {"user_id": user["id"], "trade.profit": {"$ne": None}}},
-        {"$group": {"_id": None, "profit": {"$sum": "$trade.profit"}, "n": {"$sum": 1}}},
-    ]).to_list(1)
-    return {"items": items, "stats": {
-        "wins": wins, "losses": losses, "winrate": round(wins * 100 / total, 1) if total else 0,
-        "trades": agg[0]["n"] if agg else 0, "profit": round(agg[0]["profit"], 2) if agg else 0,
-    }}
-
-
-@api.get("/chart")
-async def chart(asset: str, user=Depends(get_current_user)):
-    state = _state(user["id"])
-    candles = state["candles"].get(asset)
-    if not candles:
-        raise HTTPException(status_code=404, detail="Sem dados para este ativo ainda")
-    close = pd.Series([c["close"] for c in candles])
-    ma9, ma21 = sma(close, 9), sma(close, 21)
-    out = candles[-80:]
-    off = len(candles) - len(out)
-    return {
-        "asset": asset,
-        "timeframe": state["timeframe"],
-        "candles": out,
-        "ma9": [{"ts": c["ts"], "value": float(ma9.iloc[off + i])} for i, c in enumerate(out) if not pd.isna(ma9.iloc[off + i])],
-        "ma21": [{"ts": c["ts"], "value": float(ma21.iloc[off + i])} for i, c in enumerate(out) if not pd.isna(ma21.iloc[off + i])],
-    }
-
-
-# -------- App setup --------
-app.include_router(api)
-app.include_router(b3_router, prefix="/api")
 
 app.add_middleware(
     CORSMiddleware,
@@ -505,56 +44,276 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# Estado em memória do feed e dos sinais
+ticks: dict[str, deque] = defaultdict(lambda: deque(maxlen=5000))
+candles: dict[str, deque] = defaultdict(lambda: deque(maxlen=500))
+signals: dict[str, dict] = {}
+last_tick: dict[str, dict] = {}
+clients: set[WebSocket] = set()
+lock = asyncio.Lock()
+ingested = 0
+rejected = 0
 
-INDEXES: dict[str, list[IndexModel]] = {
-    "users": [IndexModel([("email", ASCENDING)], unique=True, name="email_unique"),
-              IndexModel([("id", ASCENDING)], unique=True, name="id_unique")],
-    "signals": [IndexModel([("user_id", ASCENDING), ("ts", DESCENDING)], name="user_ts")],
-}
+
+class TickIn(BaseModel):
+    symbol: str = Field(min_length=3, max_length=24)
+    price: float = Field(gt=0)
+    volume: float = Field(default=0, ge=0)
+    exchange_ts_ms: int = Field(gt=0)
+    source: str = Field(min_length=2, max_length=80)
 
 
-async def seed_admin() -> None:
-    email = os.environ.get("ADMIN_EMAIL", "admin@sinais.com").lower()
-    password = os.environ.get("ADMIN_PASSWORD", "admin123")
-    existing = await db.users.find_one({"email": email})
-    if existing:
-        return
-    await db.users.insert_one({
-        "id": str(uuid.uuid4()),
-        "email": email,
-        "name": "Administrador",
-        "password_hash": hash_password(password),
-        "role": "admin",
-        "created_at": datetime.now(timezone.utc).isoformat(),
+def _now_iso(ms: int) -> str:
+    return datetime.fromtimestamp(ms / 1000, timezone.utc).isoformat()
+
+
+def _valid_symbol(symbol: str) -> bool:
+    return bool(re.fullmatch(r"(WIN|WDO)[A-Z]?\d{0,2}", symbol.upper()))
+
+
+def _update_candle(symbol: str, tick: dict) -> None:
+    minute = tick["exchange_ts_ms"] // 60000 * 60000
+    series = candles[symbol]
+    if not series or series[-1]["ts_ms"] != minute:
+        if series and minute < series[-1]["ts_ms"]:
+            return
+        series.append({
+            "ts_ms": minute,
+            "open": tick["price"],
+            "high": tick["price"],
+            "low": tick["price"],
+            "close": tick["price"],
+            "volume": tick["volume"],
+        })
+    else:
+        candle = series[-1]
+        candle["high"] = max(candle["high"], tick["price"])
+        candle["low"] = min(candle["low"], tick["price"])
+        candle["close"] = tick["price"]
+        candle["volume"] += tick["volume"]
+
+
+def _atr(series: list[dict]) -> float | None:
+    if len(series) < ATR_PERIOD + 1:
+        return None
+    true_ranges = []
+    for i in range(1, len(series)):
+        current, previous = series[i], series[i - 1]
+        true_ranges.append(max(
+            current["high"] - current["low"],
+            abs(current["high"] - previous["close"]),
+            abs(current["low"] - previous["close"]),
+        ))
+    sample = true_ranges[-ATR_PERIOD:]
+    return sum(sample) / len(sample) if sample else None
+
+
+def _evaluate(symbol: str, tick: dict) -> dict | None:
+    series = list(candles[symbol])
+    # Usa somente candles M1 encerrados para identificar rompimento.
+    if len(series) < max(ATR_PERIOD + 1, LOOKBACK + 1):
+        return None
+    completed = series[:-1]
+    window = completed[-LOOKBACK:]
+    atr = _atr(completed)
+    if not atr or atr <= 0:
+        return None
+
+    prior_high = max(candle["high"] for candle in window)
+    prior_low = min(candle["low"] for candle in window)
+    direction = (
+        "COMPRA" if tick["price"] > prior_high
+        else "VENDA" if tick["price"] < prior_low
+        else None
+    )
+    if not direction:
+        return None
+
+    key = f"{symbol}:{direction}:{tick['exchange_ts_ms'] // 60000}"
+    if key in signals:
+        return None
+
+    entry = tick["price"]
+    distance = atr * STOP_ATR
+    stop = entry - distance if direction == "COMPRA" else entry + distance
+    target = entry + atr * TARGET_ATR if direction == "COMPRA" else entry - atr * TARGET_ATR
+    return {
+        "id": key,
+        "symbol": symbol,
+        "direction": direction,
+        "entry": round(entry, 2),
+        "stop_loss": round(stop, 2),
+        "take_profit": round(target, 2),
+        "atr_1m": round(atr, 2),
+        "risk_points": round(distance, 2),
+        "reward_points": round(atr * TARGET_ATR, 2),
+        "rr": round(TARGET_ATR / STOP_ATR, 2),
+        "timeframe": "M1",
+        "status": "PAPER_SIGNAL",
+        "orders_enabled": False,
+        "exchange_ts": _now_iso(tick["exchange_ts_ms"]),
+        "received_ts": _now_iso(tick["received_ts_ms"]),
+        "feed_latency_ms": tick["feed_latency_ms"],
+        "processing_ms": tick["processing_ms"],
+        "source": tick["source"],
+    }
+
+
+@app.get("/", include_in_schema=False)
+async def index():
+    return FileResponse(ROOT_DIR / "index.html", media_type="text/html")
+
+
+@app.get("/api/health", tags=["Health"])
+async def health():
+    return JSONResponse({
+        "service": "B3 Radar",
+        "status": "ok",
+        "mode": "PAPER_ONLY",
+        "orders_enabled": False,
     })
-    logger.info("Admin seed criado: %s", email)
 
 
-@app.on_event("startup")
-async def _startup() -> None:
-    # Testa a conexão antes de criar índices/seed e registra a causa real no log.
-    try:
-        await client.admin.command("ping")
-        logger.info("MongoDB conectado com sucesso: database=%s", db_name)
-    except Exception:
-        logger.exception(
-            "Falha ao conectar ao MongoDB. Verifique MONGO_URL, DNS, rede e TLS; "
-            "o endereço/credenciais não foram registrados."
+@app.post("/api/b3/tick", tags=["B3 - paper analyzer"])
+async def ingest_tick(
+    payload: TickIn,
+    x_b3_ingest_key: str | None = Header(default=None),
+):
+    global ingested, rejected
+
+    secret = os.getenv("B3_INGEST_KEY", "")
+    if not secret or x_b3_ingest_key != secret:
+        raise HTTPException(
+            status_code=401,
+            detail="Feed não autorizado. Configure B3_INGEST_KEY.",
         )
-        raise
 
-    for coll, models in INDEXES.items():
-        for m in models:
-            with suppress(Exception):
-                await db[coll].create_indexes([m])
-    await seed_admin()
+    symbol = payload.symbol.upper()
+    if not _valid_symbol(symbol):
+        rejected += 1
+        raise HTTPException(
+            status_code=422,
+            detail="Símbolo inválido: use contratos WIN ou WDO.",
+        )
+
+    started = time.perf_counter_ns()
+    received_ms = time.time_ns() // 1_000_000
+    age = received_ms - payload.exchange_ts_ms
+    if age < -500 or age > MAX_TICK_AGE_MS:
+        rejected += 1
+        raise HTTPException(
+            status_code=422,
+            detail=f"Tick fora da janela permitida ({age} ms).",
+        )
+
+    previous = last_tick.get(symbol)
+    if previous and payload.exchange_ts_ms < previous["exchange_ts_ms"]:
+        rejected += 1
+        raise HTTPException(status_code=409, detail="Tick fora de ordem.")
+
+    tick = {
+        "symbol": symbol,
+        "price": payload.price,
+        "volume": payload.volume,
+        "exchange_ts_ms": payload.exchange_ts_ms,
+        "received_ts_ms": received_ms,
+        "feed_latency_ms": max(0, age),
+        "source": payload.source,
+    }
+
+    async with lock:
+        ticks[symbol].append(tick)
+        _update_candle(symbol, tick)
+        last_tick[symbol] = tick
+        ingested += 1
+        signal = _evaluate(symbol, tick)
+        tick["processing_ms"] = round(
+            (time.perf_counter_ns() - started) / 1_000_000, 3
+        )
+        if signal:
+            signal["processing_ms"] = tick["processing_ms"]
+            signals[signal["id"]] = signal
+
+        snapshot = {"type": "tick", **tick}
+        if signal:
+            snapshot["signal"] = signal
+
+    stale = []
+    for ws in list(clients):
+        try:
+            await ws.send_json(snapshot)
+        except Exception:
+            stale.append(ws)
+    for ws in stale:
+        clients.discard(ws)
+
+    return {
+        "accepted": True,
+        "symbol": symbol,
+        "feed_latency_ms": tick["feed_latency_ms"],
+        "processing_ms": tick["processing_ms"],
+        "signal": signal,
+    }
 
 
-@app.on_event("shutdown")
-async def _shutdown() -> None:
-    for task in list(_SCAN_TASKS.values()):
-        task.cancel()
-    _SCAN_TASKS.clear()
-    for s in list(_BROKER_SESSIONS.values()):
-        disconnect_broker(s)
-    client.close()
+@app.get("/api/b3/status", tags=["B3 - paper analyzer"])
+async def b3_status():
+    now = time.time_ns() // 1_000_000
+    feed = {}
+    for symbol, tick in last_tick.items():
+        age = now - tick["exchange_ts_ms"]
+        feed[symbol] = {
+            "price": tick["price"],
+            "source": tick["source"],
+            "age_ms": age,
+            "fresh": 0 <= age <= MAX_TICK_AGE_MS,
+            "feed_latency_ms": tick["feed_latency_ms"],
+            "processing_ms": tick.get("processing_ms"),
+        }
+
+    return {
+        "market": "B3",
+        "mode": "PAPER_ONLY",
+        "orders_enabled": False,
+        "feed_configured": bool(os.getenv("B3_INGEST_KEY")),
+        "feed_note": (
+            "Sem feed conectado: nenhum preço é inventado. "
+            "Envie ticks de um provedor autorizado."
+        ),
+        "max_tick_age_ms": MAX_TICK_AGE_MS,
+        "symbols": feed,
+        "ticks_received": ingested,
+        "ticks_rejected": rejected,
+        "signals_count": len(signals),
+        "stop_atr": STOP_ATR,
+        "target_atr": TARGET_ATR,
+    }
+
+
+@app.get("/api/b3/signals", tags=["B3 - paper analyzer"])
+async def b3_signals(limit: int = 50):
+    limit = max(1, min(limit, 200))
+    items = sorted(
+        signals.values(),
+        key=lambda item: item["exchange_ts"],
+        reverse=True,
+    )[:limit]
+    return {"items": items, "orders_enabled": False}
+
+
+@app.websocket("/api/b3/stream")
+async def b3_stream(ws: WebSocket):
+    await ws.accept()
+    clients.add(ws)
+    try:
+        await ws.send_json({
+            "type": "status",
+            "market": "B3",
+            "orders_enabled": False,
+        })
+        while True:
+            await ws.receive_text()
+    except WebSocketDisconnect:
+        pass
+    finally:
+        clients.discard(ws)
