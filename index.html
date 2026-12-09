@@ -137,6 +137,16 @@ footer{color:#777f9e}
  #mesaConfig:after{display:none}
 }
 
+
+.config-group-title{grid-column:1/-1;margin-top:9px;padding:9px 11px;border-left:3px solid var(--purple);border-radius:7px;background:rgba(125,105,220,.09);color:#c8c2ff;font-size:10px;font-weight:900;letter-spacing:.13em;text-transform:uppercase}
+.config-grid input:disabled{opacity:.48;cursor:not-allowed}
+.strategy-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:14px}
+.strategy-readout{min-width:0;padding:12px 13px;border:1px solid rgba(130,137,193,.2);border-radius:11px;background:linear-gradient(145deg,rgba(9,14,29,.72),rgba(25,25,49,.55))}
+.strategy-readout b{display:block;color:#a9e9f4;font-size:9px;font-weight:900;letter-spacing:.13em}
+.strategy-readout span{display:block;margin-top:6px;color:#d4d5eb;font-size:12px;line-height:1.5;overflow-wrap:anywhere}
+.strategy-readout.good{border-color:rgba(82,224,176,.3)}.strategy-readout.bad{border-color:rgba(255,113,140,.3)}.strategy-readout.neutral{border-color:rgba(155,130,255,.28)}
+@media(max-width:850px){.strategy-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:560px){.strategy-grid{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -150,6 +160,7 @@ footer{color:#777f9e}
 <h2>Central de parâmetros • Mesa B3</h2>
 <p class="small muted">Parâmetros compatíveis com StrategyConfig do projeto Base44. Salvar envia os parâmetros para esta instância do B3 Radar.</p>
 <div class="config-grid">
+<div class="config-group-title">Contrato e gestão de risco</div>
 <label>Contrato principal<input id="cfg_symbol" value="WINZ26" maxlength="8"></label>
 <label>Fonte selecionada<select id="cfg_feed_source"><option value="b3">B3</option><option value="yahoo">Yahoo Finance</option><option value="binance">Binance</option><option value="brapi">brapi</option><option value="off">Desligado</option></select></label>
 <label>Código do feed<input id="cfg_feed_symbol" placeholder="Vazio = contrato principal"></label>
@@ -164,32 +175,30 @@ footer{color:#777f9e}
 <label>Cooldown (min)<input id="cfg_cooldown_min" type="number" min="0" step="1" value="3"></label>
 <label>Início da sessão<input id="cfg_session_start" type="time" value="09:05"></label>
 <label>Fim da sessão<input id="cfg_session_end" type="time" value="17:45"></label>
-<label>Confluência mínima (tendência)<input id="cfg_min_confluence_trend" type="number" min="0" max="1" step="0.01" value="0.62"></label>
+<div class="config-group-title">Modelo de confluência • contexto + gatilho</div>
+<label>Confluência mínima (cruzamento)<input id="cfg_min_confluence_trend" type="number" min="0" max="1" step="0.01" value="0.62"></label>
 <label>Confluência mínima (reversão)<input id="cfg_min_confluence_reversal" type="number" min="0" max="1" step="0.01" value="0.72"></label>
 <label>Peso contexto<input id="cfg_w_context" type="number" min="0" max="1" step="0.01" value="0.35"></label>
 <label>Peso gatilho<input id="cfg_w_trigger" type="number" min="0" max="1" step="0.01" value="0.3"></label>
-<label>Peso book<input id="cfg_w_book" type="number" min="0" max="1" step="0.01" value="0.15"></label>
-<label>Peso agentes<input id="cfg_w_agents" type="number" min="0" max="1" step="0.01" value="0.2"></label>
+<label>Peso book (inativo)<input id="cfg_w_book" type="number" min="0" max="1" step="0.01" value="0.15" disabled></label>
+<label>Peso agentes (inativo)<input id="cfg_w_agents" type="number" min="0" max="1" step="0.01" value="0.2" disabled></label>
+<div class="config-group-title">RSI + KDJ • cruzamento e exaustão</div>
 <label>J compra<input id="cfg_j_high" type="number" step="1" value="100"></label>
 <label>J venda<input id="cfg_j_low" type="number" step="1" value="0"></label>
 <label>K compra<input id="cfg_k_high" type="number" step="1" value="80"></label>
 <label>K venda<input id="cfg_k_low" type="number" step="1" value="20"></label>
 <label>RSI compra<input id="cfg_rsi_high" type="number" step="1" value="70"></label>
 <label>RSI venda<input id="cfg_rsi_low" type="number" step="1" value="30"></label>
-<label>Imbalance manual<input id="cfg_book_imbalance" type="number" min="-1" max="1" step="0.01" value="0"></label>
-<label>Saldo agentes manual<input id="cfg_agents_net" type="number" min="-1" max="1" step="0.01" value="0"></label>
+
 </div>
-<div class="config-flags">
-<label><input id="cfg_use_book" type="checkbox"> Usar book (exige book B3 real conectado)</label>
-<label><input id="cfg_use_agents" type="checkbox"> Usar agentes (exige feed de agentes conectado)</label>
-</div>
+<div class="config-flags"><span class="tag">BOOK B3 · DESATIVADO — sem feed real</span><span class="tag">AGENTES · DESATIVADOS — sem fonte conectada</span><span class="tag">PAPER ONLY · sem envio de ordens</span></div>
 <div class="config-actions">
 <label>Chave B3_CONFIG_KEY<input id="cfg_key" type="password" autocomplete="off" placeholder="Chave configurada no Render"></label>
 <button id="saveConfig">Salvar configurações no servidor</button>
 <button id="reloadConfig">Recarregar do servidor</button>
 </div>
 <div id="configNotice" class="notice warn">Carregando configurações…</div>
-<p class="small muted">Limitações atuais: book e agentes B3 ainda não têm fontes reais conectadas; o limite de perda diária não pode ser aplicado sem P&amp;L confirmado. RSI/KDJ são calculados pela estratégia Purple Signal; parâmetros de exaustão e pesos de contexto ainda exigem validação de integração. A fonte selecionada não cria feed automaticamente: WIN/WDO precisa chegar por POST /api/b3/tick.</p>
+<p class="small muted">Modelo ativo: contexto (estrutura, liquidez e pullback/Fibonacci) + gatilho (cruzamento J/K, inclinação RSI, força do candle e fluxo). Book e agentes ficam fora do cálculo até existir fonte real. O limite de perda diária só poderá bloquear sinais quando houver P&amp;L confirmado. WIN/WDO ainda precisa chegar por POST /api/b3/tick.</p>
 </section>
 
 <section class="card s4"><h2>Conexão da API</h2><label class="small muted" for="apiBase">ENDEREÇO BASE DA API</label><input id="apiBase" placeholder="Deixe vazio para usar este domínio"><div class="actions" style="margin-top:10px"><button id="saveApi">Aplicar endereço</button></div><p class="small muted">Rotas utilizadas: /api/b3/status, /api/b3/signals e /api/b3/stream.</p><div class="notice">A chave de ingestão não é solicitada nem exibida neste painel. Configure B3_INGEST_KEY somente no ambiente seguro do servidor e no adaptador autorizado.</div></section>
@@ -228,6 +237,11 @@ footer{color:#777f9e}
 </section>
 <section class="card s12"><h2>Sinais Bitcoin — estratégia consolidada</h2><div class="tablewrap"><table><thead><tr><th>HORÁRIO</th><th>DIREÇÃO</th><th>ENTRADA</th><th>STOP LOSS</th><th>ALVO 1</th><th>ALVO 2</th><th>CONFIANÇA</th><th>TEMPO DO SINAL (PAPER)</th><th>AGRESSOR</th></tr></thead><tbody id="btcSignals"><tr><td colspan="9" class="empty">Aguardando análise BTC.</td></tr></tbody></table></div></section>
 <section class="card s12"><h2>Sinais B3 recentes</h2><div class="tablewrap"><table><thead><tr><th>HORÁRIO DO FEED</th><th>CONTRATO</th><th>DIREÇÃO</th><th>ENTRADA</th><th>STOP</th><th>ALVO</th><th>RISCO (PTS)</th><th>RELAÇÃO R/R</th><th>ORIGEM</th></tr></thead><tbody id="signals"><tr><td colspan="9" class="empty">Nenhum sinal recebido.</td></tr></tbody></table></div></section>
+<section class="card s12" id="strategyPanel">
+<h2>Leitura da estratégia • Contexto + gatilho</h2>
+<p class="small muted">Painel explicativo inspirado na leitura técnica do Purple Signal. Mostra os fatores realmente usados no último sinal, sem duplicar indicadores.</p>
+<div id="strategyDetails" class="strategy-grid"><div class="strategy-readout"><b>AGUARDANDO SINAL</b><span>Quando um sinal B3 for confirmado, a justificativa aparecerá aqui.</span></div></div>
+</section>
 <section class="card s6"><h2>Parâmetros do analisador</h2><div class="feedline"><span class="muted">Período gráfico</span><b>M1</b></div><div class="feedline"><span class="muted">Rompimento</span><b>Máxima / mínima de 20 candles completos</b></div><div class="feedline"><span class="muted">Stop inicial</span><b>1,2 × ATR(14)</b></div><div class="feedline"><span class="muted">Alvo inicial</span><b>2,0 × ATR(14)</b></div><div class="feedline"><span class="muted">Contratos aceitos</span><b>WIN / WDO</b></div></section>
 <section class="card s6"><h2>Integridade e segurança</h2><div class="feedline"><span class="muted">Execução de ordens</span><b class="ok">DESABILITADA</b></div><div class="feedline"><span class="muted">Dados sintéticos</span><b>Não utilizados</b></div><div class="feedline"><span class="muted">Validação temporal</span><b>Até 10.000 ms (padrão)</b></div><div class="feedline"><span class="muted">Feed externo</span><b id="feedConfigured">Não confirmado</b></div><p class="small muted">O analisador não envia ordens, não conecta a corretoras e não substitui um fornecedor licenciado de market data.</p></section>
 </div>
@@ -329,6 +343,39 @@ function renderSymbols(items) {
     Math.round(item.age_ms || 0) + ' ms</span></div>'
   ).join('');
 }
+function strategyTile(label, detail, tone="neutral") {
+  return '<div class="strategy-readout '+tone+'"><b>'+esc(label)+'</b><span>'+esc(detail)+'</span></div>';
+}
+function renderStrategy(signal) {
+  const root=$("strategyDetails");
+  if(!root)return;
+  if(!signal){
+    root.innerHTML=strategyTile("AGUARDANDO SINAL","A estratégia só é avaliada quando chegam candles reais e fechados de WIN/WDO.","neutral");
+    return;
+  }
+  const scores=signal.fusion_group_scores||{};
+  const weights=signal.fusion_active_weights||signal.fusion_group_weights||{};
+  const contextParts=[
+    "Estrutura/SMC "+fmt(Number(scores.market_structure_bos_smc||0)*100,0)+"%",
+    "Liquidez "+fmt(Number(scores.liquidity_sweep_ob_fvg||0)*100,0)+"%",
+    "Pullback/Fibonacci "+fmt(Number(scores.pullback_fibonacci_reversal||0)*100,0)+"%"
+  ].join(" · ");
+  const cross=signal.kdj_j_crossed_up?"J cruzou acima de K":signal.kdj_j_crossed_down?"J cruzou abaixo de K":"cruzamento J/K ainda não confirmado";
+  const trigger=(signal.trigger_mode||"—").replaceAll("_"," ");
+  const flow=(signal.flow_direction||"NEUTRO")+" · força "+fmt(signal.flow_strength||0,0)+"/100 · alinhamento "+fmt(Number(signal.flow_alignment||0)*100,0)+"%";
+  const candle=(signal.candle_strength_direction||"NEUTRO")+" · alinhamento "+fmt(signal.candle_alignment||0,0)+"/100";
+  const threshold="Confiança "+fmt(signal.confidence,0)+"% · mínimo "+fmt(signal.min_confidence_required,0)+"%";
+  root.innerHTML=[
+    strategyTile("GATILHO PRINCIPAL",trigger+" · "+(signal.trigger_reason||"") ,"good"),
+    strategyTile("RSI + KDJ", "RSI "+fmt(signal.rsi,2)+" ("+(signal.rsi_direction||"—")+") · K "+fmt(signal.kdj_k,2)+" · D "+fmt(signal.kdj_d,2)+" · J "+fmt(signal.kdj_j,2)+" · "+cross,"neutral"),
+    strategyTile("FORÇA DO CANDLE",candle,signal.candle_confirmation_passed?"good":"bad"),
+    strategyTile("FLUXO",flow,signal.flow_confirmation_passed?"good":"bad"),
+    strategyTile("CONTEXTO DE MERCADO",contextParts+" · score "+fmt(Number(signal.fusion_context_score||0)*100,0)+"%", "neutral"),
+    strategyTile("PESOS ATIVOS","Contexto "+fmt(Number(weights.context||0)*100,0)+"% · gatilho "+fmt(Number(weights.trigger||0)*100,0)+"% · book/agentes fora do cálculo","neutral"),
+    strategyTile("VALIDAÇÃO FINAL",threshold+" · R/R "+fmt(signal.rr,2)+" · risco estimado R$ "+fmt(signal.estimated_risk_brl,2),"good")
+  ].join("");
+}
+
 async function loadSignals() {
   const response = await fetch(endpoint('/api/b3/signals?limit=50'), {cache:'no-store'});
   if (!response.ok) throw new Error('Sinais B3 HTTP ' + response.status);
@@ -336,8 +383,10 @@ async function loadSignals() {
   const items = data.items || [];
   if (!items.length) {
     $('signals').innerHTML = '<tr><td colspan="9" class="empty">Nenhum sinal recebido.</td></tr>';
+    renderStrategy(null);
     return;
   }
+  renderStrategy(items[0]);
   $('signals').innerHTML = items.map(signal =>
     '<tr><td>' + esc(signal.exchange_ts ? new Date(signal.exchange_ts).toLocaleTimeString('pt-BR') : '—') +
     '</td><td><b>' + esc(signal.symbol) + '</b></td><td class="' +
