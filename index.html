@@ -189,7 +189,7 @@ footer{color:#777f9e}
 <button id="reloadConfig">Recarregar do servidor</button>
 </div>
 <div id="configNotice" class="notice warn">Carregando configurações…</div>
-<p class="small muted">Limitações atuais: book e agentes ainda não têm fontes reais conectadas; pesos e limites RSI/KDJ são armazenados, mas ainda não alteram strategy.py. O limite de perda diária é apenas cadastrado porque não há P&amp;L confirmado de ordens. A fonte escolhida não cria automaticamente um feed de ticks: WIN/WDO ainda precisa chegar por POST /api/b3/tick.</p>
+<p class="small muted">Limitações atuais: book e agentes B3 ainda não têm fontes reais conectadas; o limite de perda diária não pode ser aplicado sem P&amp;L confirmado. RSI/KDJ são calculados pela estratégia Purple Signal; parâmetros de exaustão e pesos de contexto ainda exigem validação de integração. A fonte selecionada não cria feed automaticamente: WIN/WDO precisa chegar por POST /api/b3/tick.</p>
 </section>
 
 <section class="card s4"><h2>Conexão da API</h2><label class="small muted" for="apiBase">ENDEREÇO BASE DA API</label><input id="apiBase" placeholder="Deixe vazio para usar este domínio"><div class="actions" style="margin-top:10px"><button id="saveApi">Aplicar endereço</button></div><p class="small muted">Rotas utilizadas: /api/b3/status, /api/b3/signals e /api/b3/stream.</p><div class="notice">A chave de ingestão não é solicitada nem exibida neste painel. Configure B3_INGEST_KEY somente no ambiente seguro do servidor e no adaptador autorizado.</div></section>
@@ -281,7 +281,7 @@ async function loadConfig() {
   if(!integration.book_available) notes.push("book não conectado");
   if(!integration.agents_available) notes.push("agentes não conectados");
   if(!integration.daily_loss_enforcement) notes.push("perda diária sem P&L");
-  $("configNotice").textContent="Configuração carregada"+(data.updated_at?" • salva em "+new Date(data.updated_at).toLocaleString("pt-BR"):" • padrão inicial")+". "+notes.join(" • ")+" • configuração volátil (reinício restaura padrões).";
+  $("configNotice").textContent="Configuração carregada"+(data.updated_at?" • salva em "+new Date(data.updated_at).toLocaleString("pt-BR"):" • padrão inicial")+". "+notes.join(" • ")+" • persistência MongoDB: ${data.integration.persistence?.status || "verificando"}.";
   $("configNotice").className="notice warn";
 }
 async function saveConfig() {
