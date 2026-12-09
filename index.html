@@ -239,7 +239,7 @@ footer{color:#777f9e}
 <section class="card s12"><h2>Sinais B3 recentes</h2><div class="tablewrap"><table><thead><tr><th>HORÁRIO DO FEED</th><th>CONTRATO</th><th>DIREÇÃO</th><th>ENTRADA</th><th>STOP</th><th>ALVO</th><th>RISCO (PTS)</th><th>RELAÇÃO R/R</th><th>ORIGEM</th></tr></thead><tbody id="signals"><tr><td colspan="9" class="empty">Nenhum sinal recebido.</td></tr></tbody></table></div></section>
 <section class="card s12" id="strategyPanel">
 <h2>Leitura da estratégia • Contexto + gatilho</h2>
-<p class="small muted">Painel explicativo inspirado na leitura técnica do Purple Signal. Mostra os fatores realmente usados no último sinal, sem duplicar indicadores.</p>
+<p class="small muted">Painel explicativo inspirado na leitura técnica do Purple Signal. Mostra os fatores realmente usados no último sinal; fluxo é estimado por OHLCV quando não há agressão real, e confiança é confluência heurística — não probabilidade.</p>
 <div id="strategyDetails" class="strategy-grid"><div class="strategy-readout"><b>AGUARDANDO SINAL</b><span>Quando um sinal B3 for confirmado, a justificativa aparecerá aqui.</span></div></div>
 </section>
 <section class="card s6"><h2>Parâmetros do analisador</h2><div class="feedline"><span class="muted">Período gráfico</span><b>M1</b></div><div class="feedline"><span class="muted">Rompimento</span><b>Máxima / mínima de 20 candles completos</b></div><div class="feedline"><span class="muted">Stop inicial</span><b>1,2 × ATR(14)</b></div><div class="feedline"><span class="muted">Alvo inicial</span><b>2,0 × ATR(14)</b></div><div class="feedline"><span class="muted">Contratos aceitos</span><b>WIN / WDO</b></div></section>
@@ -369,7 +369,7 @@ function renderStrategy(signal) {
     strategyTile("GATILHO PRINCIPAL",trigger+" · "+(signal.trigger_reason||"") ,"good"),
     strategyTile("RSI + KDJ", "RSI "+fmt(signal.rsi,2)+" ("+(signal.rsi_direction||"—")+") · K "+fmt(signal.kdj_k,2)+" · D "+fmt(signal.kdj_d,2)+" · J "+fmt(signal.kdj_j,2)+" · "+cross,"neutral"),
     strategyTile("FORÇA DO CANDLE",candle,signal.candle_confirmation_passed?"good":"bad"),
-    strategyTile("FLUXO",flow,signal.flow_confirmation_passed?"good":"bad"),
+    strategyTile("FLUXO ESTIMADO / OHLCV",flow,signal.flow_confirmation_passed?"good":"bad"),
     strategyTile("CONTEXTO DE MERCADO",contextParts+" · score "+fmt(Number(signal.fusion_context_score||0)*100,0)+"%", "neutral"),
     strategyTile("PESOS ATIVOS","Contexto "+fmt(Number(weights.context||0)*100,0)+"% · gatilho "+fmt(Number(weights.trigger||0)*100,0)+"% · book/agentes fora do cálculo","neutral"),
     strategyTile("VALIDAÇÃO FINAL",threshold+" · R/R "+fmt(signal.rr,2)+" · risco estimado R$ "+fmt(signal.estimated_risk_brl,2),"good")
