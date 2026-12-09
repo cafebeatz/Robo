@@ -3149,8 +3149,8 @@ def _price_action_primary_gate(indicators: dict, config: dict | None = None) -> 
         or indicators.get("exhaustion_oversold", False)
         or rsi_value <= rsi_low or j <= j_low
     )
-    overbought_age = int(indicators.get("exhaustion_overbought_age", -1) or 0)
-    oversold_age = int(indicators.get("exhaustion_oversold_age", -1) or 0)
+    overbought_age = 0 if (rsi_value >= rsi_high or j >= j_high) else int(indicators.get("exhaustion_overbought_age", -1))
+    oversold_age = 0 if (rsi_value <= rsi_low or j <= j_low) else int(indicators.get("exhaustion_oversold_age", -1))
     exhaustion_put = bool(
         overbought_exhaustion and 0 <= overbought_age < 12
         and rsi_direction == "DOWN" and j_cross_down
