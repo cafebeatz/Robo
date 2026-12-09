@@ -3,7 +3,7 @@ services:
     name: b3-radar-api
     runtime: python
     buildCommand: pip install -r requirements.txt
-    startCommand: uvicorn b3_server:app --host 0.0.0.0 --port $PORT
+    startCommand: uvicorn server:app --host 0.0.0.0 --port $PORT
     envVars:
       - key: B3_INGEST_KEY
         sync: false
