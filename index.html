@@ -281,7 +281,7 @@ async function loadConfig() {
   if(!integration.book_available) notes.push("book não conectado");
   if(!integration.agents_available) notes.push("agentes não conectados");
   if(!integration.daily_loss_enforcement) notes.push("perda diária sem P&L");
-  $("configNotice").textContent="Configuração carregada"+(data.updated_at?" • salva em "+new Date(data.updated_at).toLocaleString("pt-BR"):" • padrão inicial")+". "+notes.join(" • ")+" • persistência MongoDB: ${data.integration.persistence?.status || "verificando"}.";
+  $("configNotice").textContent="Configuração carregada"+(data.updated_at?" • salva em "+new Date(data.updated_at).toLocaleString("pt-BR"):" • padrão inicial")+". "+notes.join(" • ")+" • MongoDB: "+(integration.persistence?.status || "verificando")+".";
   $("configNotice").className="notice warn";
 }
 async function saveConfig() {
