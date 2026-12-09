@@ -24,13 +24,27 @@ footer{max-width:1440px;margin:0 auto;padding:0 26px 28px;color:var(--muted);fon
 </style>
 </head>
 <body>
-<header><div class="brand"><div class="logo">B3</div><div>B3 RADAR<small>ANÁLISE DE MERCADO • WIN / WDO</small></div></div><div class="top"><span class="pill"><i class="dot" id="apiDot"></i><span id="apiState">API aguardando</span></span><span class="pill" id="streamState">STREAM OFFLINE</span></div></header>
+<header><div class="brand"><div class="logo">B3</div><div>B3 RADAR<small>ANÁLISE DE MERCADO • WIN / WDO / BTC</small></div></div><div class="top"><span class="pill"><i class="dot" id="apiDot"></i><span id="apiState">API aguardando</span></span><span class="pill" id="streamState">STREAM OFFLINE</span></div></header>
 <main>
 <div class="hero"><div><div class="eyebrow">BOLSA BRASILEIRA • DADOS DE MERCADO</div><h1>Painel de análise B3</h1><p>Monitoramento de contratos futuros, fluxo de ticks e sinais técnicos em modo paper.</p></div><div class="actions"><button id="refresh">Atualizar dados</button><button id="reconnect">Reconectar stream</button></div></div>
 <div class="grid">
 <section class="card s12"><h2>Estado do mercado</h2><div class="stats"><div class="stat"><b id="mode">—</b><span>MODO DE OPERAÇÃO</span></div><div class="stat"><b id="tickCount">0</b><span>TICKS RECEBIDOS</span></div><div class="stat"><b id="signalCount">0</b><span>SINAIS GERADOS</span></div><div class="stat"><b id="latency">—</b><span>LATÊNCIA DO FEED</span></div></div><div id="feedNotice" class="notice">Consultando estado do feed B3…</div></section>
 <section class="card s4"><h2>Conexão da API</h2><label class="small muted" for="apiBase">ENDEREÇO BASE DA API</label><input id="apiBase" placeholder="Deixe vazio para usar este domínio"><div class="actions" style="margin-top:10px"><button id="saveApi">Aplicar endereço</button></div><p class="small muted">Rotas utilizadas: /api/b3/status, /api/b3/signals e /api/b3/stream.</p><div class="notice">A chave de ingestão não é solicitada nem exibida neste painel. Configure B3_INGEST_KEY somente no ambiente seguro do servidor e no adaptador autorizado.</div></section>
 <section class="card s8"><h2>Contratos monitorados</h2><div id="symbols"><div class="empty">Aguardando ticks autorizados de WIN ou WDO.</div></div></section>
+<section class="card s12" id="btcPanel"><h2>Bitcoin • BTCUSDT | Estratégia Purple Signal</h2>
+<div class="stats">
+<div class="stat"><b id="btcPrice">—</b><span>PREÇO BINANCE (USD)</span></div>
+<div class="stat"><b id="btcBook">—</b><span>DESEQUILÍBRIO DO LIVRO</span></div>
+<div class="stat"><b id="btcCoinbase">—</b><span>PREÇO COINBASE</span></div>
+<div class="stat"><b id="btcState">CONECTANDO</b><span>ESTADO DO FEED BTC</span></div>
+</div>
+<div class="feedline"><span class="muted">Hyperliquid funding / open interest</span><b id="btcHyper">—</b></div>
+<div class="feedline"><span class="muted">Candles M1 carregados</span><b id="btcCandles">—</b></div>
+<div class="feedline"><span class="muted">Direção Purple Signal</span><b id="btcDirection">—</b></div>
+<div class="small muted" id="btcWallets">Carteiras públicas: aguardando consulta.</div>
+<div class="notice" id="btcNotice">Carregando dados públicos de Binance, Coinbase e Hyperliquid…</div>
+</section>
+<section class="card s12"><h2>Sinais Bitcoin recentes</h2><div class="tablewrap"><table><thead><tr><th>HORÁRIO</th><th>ATIVO</th><th>DIREÇÃO</th><th>ENTRADA USD</th><th>STOP</th><th>ALVO</th><th>CONFIANÇA</th><th>FONTE</th></tr></thead><tbody id="btcSignals"><tr><td colspan="8" class="empty">Aguardando análise BTC.</td></tr></tbody></table></div></section>
 <section class="card s12"><h2>Sinais B3 recentes</h2><div class="tablewrap"><table><thead><tr><th>HORÁRIO DO FEED</th><th>CONTRATO</th><th>DIREÇÃO</th><th>ENTRADA</th><th>STOP</th><th>ALVO</th><th>RISCO (PTS)</th><th>RELAÇÃO R/R</th><th>ORIGEM</th></tr></thead><tbody id="signals"><tr><td colspan="9" class="empty">Nenhum sinal recebido.</td></tr></tbody></table></div></section>
 <section class="card s6"><h2>Parâmetros do analisador</h2><div class="feedline"><span class="muted">Período gráfico</span><b>M1</b></div><div class="feedline"><span class="muted">Rompimento</span><b>Máxima / mínima de 20 candles completos</b></div><div class="feedline"><span class="muted">Stop inicial</span><b>1,2 × ATR(14)</b></div><div class="feedline"><span class="muted">Alvo inicial</span><b>2,0 × ATR(14)</b></div><div class="feedline"><span class="muted">Contratos aceitos</span><b>WIN / WDO</b></div></section>
 <section class="card s6"><h2>Integridade e segurança</h2><div class="feedline"><span class="muted">Execução de ordens</span><b class="ok">DESABILITADA</b></div><div class="feedline"><span class="muted">Dados sintéticos</span><b>Não utilizados</b></div><div class="feedline"><span class="muted">Validação temporal</span><b>Até 2.000 ms (padrão)</b></div><div class="feedline"><span class="muted">Feed externo</span><b id="feedConfigured">Não confirmado</b></div><p class="small muted">O analisador não envia ordens, não conecta a corretoras e não substitui um fornecedor licenciado de market data.</p></section>
@@ -50,7 +64,55 @@ function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&l
 async function loadStatus(){try{const r=await fetch(endpoint('/api/b3/status'),{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);const d=await r.json();setApi(true,'API ONLINE');$('mode').textContent=d.mode||'—';$('tickCount').textContent=Number(d.ticks_received||0).toLocaleString('pt-BR');$('signalCount').textContent=Number(d.signals_count||0).toLocaleString('pt-BR');$('feedConfigured').textContent=d.feed_configured?'Chave configurada':'Não configurado';const values=Object.values(d.symbols||{});const fresh=values.filter(x=>x.fresh);$('latency').textContent=fresh.length?Math.round(Math.min(...fresh.map(x=>x.feed_latency_ms??x.age_ms)))+' ms':'—';$('feedNotice').textContent=d.feed_note||'Estado do feed atualizado.';$('feedNotice').className='notice '+(fresh.length?'ok':'warn');renderSymbols(d.symbols||{});return d}catch(e){setApi(false,'API INDISPONÍVEL');$('feedNotice').textContent='Não foi possível consultar a API B3: '+e.message;$('feedNotice').className='notice bad';throw e}}
 function renderSymbols(items){const root=$('symbols'),entries=Object.entries(items);if(!entries.length){root.innerHTML='<div class="empty">Sem cotações. O painel só exibirá contratos quando receber ticks de um feed autorizado.</div>';return}root.innerHTML=entries.map(([s,x])=>'<div class="feedline"><b>'+esc(s)+'</b><span>R$ '+fmt(x.price)+'</span><span class="'+(x.fresh?'ok':'bad')+'">'+(x.fresh?'ATUALIZADO':'DADO ANTIGO')+'</span><span class="muted">'+Math.round(x.age_ms||0)+' ms</span></div>').join('')}
 async function loadSignals(){try{const r=await fetch(endpoint('/api/b3/signals?limit=50'),{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);const d=await r.json(),items=d.items||[];if(!items.length){$('signals').innerHTML='<tr><td colspan="9" class="empty">Nenhum sinal. São necessárias pelo menos 21 velas M1 completas por contrato.</td></tr>';return} $('signals').innerHTML=items.map(s=>'<tr><td>'+esc(new Date(s.exchange_ts).toLocaleTimeString('pt-BR'))+'</td><td><b>'+esc(s.symbol)+'</b></td><td class="'+(s.direction==='COMPRA'?'buy':'sell')+'">'+esc(s.direction)+'</td><td>'+fmt(s.entry)+'</td><td>'+fmt(s.stop_loss)+'</td><td>'+fmt(s.take_profit)+'</td><td>'+fmt(s.risk_points)+'</td><td>'+fmt(s.rr,2)+'</td><td>'+esc(s.source)+'</td></tr>').join('')}catch(e){$('signals').innerHTML='<tr><td colspan="9" class="empty">Falha ao carregar sinais: '+esc(e.message)+'</td></tr>'}}
-async function refresh(){await Promise.allSettled([loadStatus(),loadSignals()])}
+async function loadBtc(){
+ try{
+  const pair=await Promise.all([fetch(endpoint('/api/btc/status'),{cache:'no-store'}),fetch(endpoint('/api/btc/signals?limit=30'),{cache:'no-store'})]);
+  if(!pair[0].ok||!pair[1].ok)throw Error('HTTP '+pair[0].status+'/'+pair[1].status);
+  const d=await pair[0].json(),g=await pair[1].json();
+  $('btcPrice').textContent=d.price?'await Promise.allSettled([loadStatus(),loadSignals()])}
+function connectStream(){if(socket){socket.close();socket=null}try{const u=new URL(endpoint('/api/b3/stream'));u.protocol=u.protocol==='https:'?'wss:':'ws:';socket=new WebSocket(u);socket.onopen=()=>{$('streamState').textContent='STREAM CONECTADO'};socket.onmessage=e=>{try{const d=JSON.parse(e.data);if(d.type==='tick'){loadStatus();if(d.signal)loadSignals()}else if(d.type==='status')$('streamState').textContent='STREAM CONECTADO'}catch{}};socket.onclose=()=>{$('streamState').textContent='STREAM DESCONECTADO'};socket.onerror=()=>{$('streamState').textContent='ERRO NO STREAM'}}catch(e){$('streamState').textContent='STREAM INDISPONÍVEL'}}
+$('saveApi').onclick=()=>{localStorage.setItem('b3_api_base',base());refresh();connectStream()};
+$('refresh').onclick=refresh;$('reconnect').onclick=connectStream;
+refresh();connectStream();setInterval(refresh,5000);
+</script>
+</body></html>+fmt(d.price,2):'—';
+  $('btcCoinbase').textContent=d.coinbase_price?'await Promise.allSettled([loadStatus(),loadSignals()])}
+function connectStream(){if(socket){socket.close();socket=null}try{const u=new URL(endpoint('/api/b3/stream'));u.protocol=u.protocol==='https:'?'wss:':'ws:';socket=new WebSocket(u);socket.onopen=()=>{$('streamState').textContent='STREAM CONECTADO'};socket.onmessage=e=>{try{const d=JSON.parse(e.data);if(d.type==='tick'){loadStatus();if(d.signal)loadSignals()}else if(d.type==='status')$('streamState').textContent='STREAM CONECTADO'}catch{}};socket.onclose=()=>{$('streamState').textContent='STREAM DESCONECTADO'};socket.onerror=()=>{$('streamState').textContent='ERRO NO STREAM'}}catch(e){$('streamState').textContent='STREAM INDISPONÍVEL'}}
+$('saveApi').onclick=()=>{localStorage.setItem('b3_api_base',base());refresh();connectStream()};
+$('refresh').onclick=refresh;$('reconnect').onclick=connectStream;
+refresh();connectStream();setInterval(refresh,5000);
+</script>
+</body></html>+fmt(d.coinbase_price,2):'—';
+  $('btcBook').textContent=d.book_imbalance!=null?fmt(d.book_imbalance*100,1)+'%':'—';
+  $('btcState').textContent=d.status==='live'?'AO VIVO':(d.status||'—').toUpperCase();
+  $('btcHyper').textContent=(d.hyperliquid_funding!=null?fmt(d.hyperliquid_funding*100,4)+'% funding':'—')+' / '+(d.hyperliquid_open_interest!=null?fmt(d.hyperliquid_open_interest,2)+' OI':'—');
+  $('btcCandles').textContent=d.candles_loaded??'—';
+  $('btcDirection').textContent=(d.strategy_direction||'—')+' • '+(d.strategy_confidence??0)+'%';
+  $('btcWallets').textContent='Carteiras Polar públicas: '+Object.entries(d.wallets||{}).map(([k,v])=>k+': '+((v.btc_positions||[]).length)+' posição(ões) BTC').join(' | ');
+  $('btcNotice').textContent=d.error?'Feed parcialmente indisponível: '+d.error:'Dados ao vivo. Livro de ofertas é snapshot cancelável; fluxos ETF e PoR não são gatilhos intradiários.';
+  $('btcNotice').className='notice '+(d.status==='live'?'ok':'warn');
+  $('btcSignals').innerHTML=(g.items||[]).map(s=>'<tr><td>'+esc(s.timestamp||'')+'</td><td>BTCUSDT</td><td class="'+(s.direction==='COMPRA'?'buy':'sell')+'">'+esc(s.direction)+'</td><td>await Promise.allSettled([loadStatus(),loadSignals()])}
+function connectStream(){if(socket){socket.close();socket=null}try{const u=new URL(endpoint('/api/b3/stream'));u.protocol=u.protocol==='https:'?'wss:':'ws:';socket=new WebSocket(u);socket.onopen=()=>{$('streamState').textContent='STREAM CONECTADO'};socket.onmessage=e=>{try{const d=JSON.parse(e.data);if(d.type==='tick'){loadStatus();if(d.signal)loadSignals()}else if(d.type==='status')$('streamState').textContent='STREAM CONECTADO'}catch{}};socket.onclose=()=>{$('streamState').textContent='STREAM DESCONECTADO'};socket.onerror=()=>{$('streamState').textContent='ERRO NO STREAM'}}catch(e){$('streamState').textContent='STREAM INDISPONÍVEL'}}
+$('saveApi').onclick=()=>{localStorage.setItem('b3_api_base',base());refresh();connectStream()};
+$('refresh').onclick=refresh;$('reconnect').onclick=connectStream;
+refresh();connectStream();setInterval(refresh,5000);
+</script>
+</body></html>+fmt(s.entry)+'</td><td>await Promise.allSettled([loadStatus(),loadSignals()])}
+function connectStream(){if(socket){socket.close();socket=null}try{const u=new URL(endpoint('/api/b3/stream'));u.protocol=u.protocol==='https:'?'wss:':'ws:';socket=new WebSocket(u);socket.onopen=()=>{$('streamState').textContent='STREAM CONECTADO'};socket.onmessage=e=>{try{const d=JSON.parse(e.data);if(d.type==='tick'){loadStatus();if(d.signal)loadSignals()}else if(d.type==='status')$('streamState').textContent='STREAM CONECTADO'}catch{}};socket.onclose=()=>{$('streamState').textContent='STREAM DESCONECTADO'};socket.onerror=()=>{$('streamState').textContent='ERRO NO STREAM'}}catch(e){$('streamState').textContent='STREAM INDISPONÍVEL'}}
+$('saveApi').onclick=()=>{localStorage.setItem('b3_api_base',base());refresh();connectStream()};
+$('refresh').onclick=refresh;$('reconnect').onclick=connectStream;
+refresh();connectStream();setInterval(refresh,5000);
+</script>
+</body></html>+fmt(s.stop_loss)+'</td><td>await Promise.allSettled([loadStatus(),loadSignals()])}
+function connectStream(){if(socket){socket.close();socket=null}try{const u=new URL(endpoint('/api/b3/stream'));u.protocol=u.protocol==='https:'?'wss:':'ws:';socket=new WebSocket(u);socket.onopen=()=>{$('streamState').textContent='STREAM CONECTADO'};socket.onmessage=e=>{try{const d=JSON.parse(e.data);if(d.type==='tick'){loadStatus();if(d.signal)loadSignals()}else if(d.type==='status')$('streamState').textContent='STREAM CONECTADO'}catch{}};socket.onclose=()=>{$('streamState').textContent='STREAM DESCONECTADO'};socket.onerror=()=>{$('streamState').textContent='ERRO NO STREAM'}}catch(e){$('streamState').textContent='STREAM INDISPONÍVEL'}}
+$('saveApi').onclick=()=>{localStorage.setItem('b3_api_base',base());refresh();connectStream()};
+$('refresh').onclick=refresh;$('reconnect').onclick=connectStream;
+refresh();connectStream();setInterval(refresh,5000);
+</script>
+</body></html>+fmt(s.take_profit)+'</td><td>'+esc(s.confidence)+'%</td><td>'+esc(s.source)+'</td></tr>').join('')||'<tr><td colspan="8" class="empty">Nenhum sinal BTC confirmado.</td></tr>';
+ }catch(e){$('btcState').textContent='OFFLINE';$('btcNotice').textContent='Motor BTC indisponível: '+e.message;$('btcNotice').className='notice warn'}
+}
+async function refresh(){await Promise.allSettled([loadStatus(),loadSignals(),loadBtc()])}
 function connectStream(){if(socket){socket.close();socket=null}try{const u=new URL(endpoint('/api/b3/stream'));u.protocol=u.protocol==='https:'?'wss:':'ws:';socket=new WebSocket(u);socket.onopen=()=>{$('streamState').textContent='STREAM CONECTADO'};socket.onmessage=e=>{try{const d=JSON.parse(e.data);if(d.type==='tick'){loadStatus();if(d.signal)loadSignals()}else if(d.type==='status')$('streamState').textContent='STREAM CONECTADO'}catch{}};socket.onclose=()=>{$('streamState').textContent='STREAM DESCONECTADO'};socket.onerror=()=>{$('streamState').textContent='ERRO NO STREAM'}}catch(e){$('streamState').textContent='STREAM INDISPONÍVEL'}}
 $('saveApi').onclick=()=>{localStorage.setItem('b3_api_base',base());refresh();connectStream()};
 $('refresh').onclick=refresh;$('reconnect').onclick=connectStream;
