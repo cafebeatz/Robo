@@ -61,7 +61,7 @@ JWT_SECRET = os.environ["JWT_SECRET"]
 JWT_ALG = "HS256"
 ACCESS_MIN = 60 * 24  # 24h
 
-app = FastAPI(title="Purple Signal Analyst")
+app = FastAPI(title="B3 Radar")
 @app.get("/")
 def index():
     from fastapi.responses import FileResponse
@@ -309,7 +309,7 @@ async def _settle_pending(user_id: str, session: BrokerSession) -> None:
 # -------- Routes: Auth --------
 @api.get("/")
 async def root():
-    return {"service": "Purple Signal Analyst", "status": "ok"}
+    return {"service": "B3 Radar", "status": "ok"}
 
 
 @api.post("/auth/register")
