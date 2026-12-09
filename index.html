@@ -270,8 +270,8 @@ function esc(value) {
 
 const CFG_FIELDS = {
   text: ["symbol","feed_source","feed_symbol","session_start","session_end"],
-  number: ["tick_size","point_value","risk_per_trade","daily_loss_limit","max_trades","max_lot","cost_per_contract","rr","cooldown_min","min_confluence_trend","min_confluence_reversal","w_context","w_trigger","w_book","w_agents","j_high","j_low","k_high","k_low","rsi_high","rsi_low","book_imbalance","agents_net"],
-  boolean: ["use_book","use_agents"]
+  number: ["tick_size","point_value","risk_per_trade","daily_loss_limit","max_trades","max_lot","cost_per_contract","rr","cooldown_min","min_confluence_trend","min_confluence_reversal","w_context","w_trigger","w_book","w_agents","j_high","j_low","k_high","k_low","rsi_high","rsi_low"],
+  boolean: []
 };
 function renderConfig(cfg) {
   for (const key of CFG_FIELDS.text) { const el=$("cfg_"+key); if(el) el.value=cfg[key] ?? ""; }
