@@ -99,7 +99,7 @@ def _clean_b3_config(incoming: dict) -> dict:
         raise HTTPException(status_code=422, detail="Fonte de dados inválida.")
     for key in ("session_start", "session_end"):
         value = str(clean[key])
-        if not re.fullmatch(r"(?:[01]\\d|2[0-3]):[0-5]\\d", value):
+        if not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", value):
             raise HTTPException(status_code=422, detail=f"Horário inválido: {key}.")
         clean[key] = value
     for key in ("min_confluence_trend", "min_confluence_reversal", "w_context", "w_trigger", "w_book", "w_agents"):
@@ -156,7 +156,8 @@ def _cooldown_active(symbol: str, now=None) -> bool:
     return False
 
 
-\nclass TickIn(BaseModel):
+
+class TickIn(BaseModel):
     symbol: str = Field(min_length=3, max_length=24)
     price: float = Field(gt=0)
     volume: float = Field(default=0, ge=0)
@@ -258,18 +259,28 @@ def _evaluate_closed_candle(symbol: str, closed_candle: dict) -> Optional[dict]:
     stop = round(round(stop / tick_size) * tick_size, 8)
     target = round(round(target / tick_size) * tick_size, 8)
     per_contract_risk = abs(entry - stop) * float(b3_config["point_value"]) + 2 * float(b3_config["cost_per_contract"])
-    lot = min(int(b3_config["max_lot"]), max(1, int(float(b3_config["risk_per_trade"]) / per_contract_risk))) if per_contract_risk > 0 else 1
+    lot = min(int(b3_config["max_lot"]), int(float(b3_config["risk_per_trade"]) / per_contract_risk)) if per_contract_risk > 0 else 0
+    if lot < 1:
+        return None
     estimated_risk_brl = round(per_contract_risk * lot, 2)
+    stop_distance = abs(entry - stop)
+    target_distance = abs(target - entry)
     return {
         "id": f"{symbol}:{candle_id}", "candle_id": candle_id,
         "symbol": symbol, "direction": direction, "entry": round(entry, 2),
         "stop_loss": round(stop, 2), "take_profit": round(target, 2),
         "atr_1m": round(atr, 2), "risk_points": round(stop_distance, 2),
-        "reward_points": round(target_distance, 2), "rr": round(TARGET_ATR / STOP_ATR, 2),
+        "reward_points": round(target_distance, 2), "rr": round(float(b3_config["rr"]), 2),
         "timeframe": "M1", "status": "PAPER_SIGNAL", "orders_enabled": False,
-        "strategy": "PURPLE_SIGNAL_GITHUB_MAIN",\n        "config_source": "MESA_B3_COMPATIBLE_SETTINGS",\n        "book_applied": False, "agents_applied": False,
+        "strategy": "PURPLE_SIGNAL_GITHUB_MAIN",
+        "config_source": "MESA_B3_COMPATIBLE_SETTINGS",
+        "book_applied": False, "agents_applied": False,
         "strategy_version": indicators.get("strategy_version", "UNKNOWN"),
-        "confidence": int(confidence),\n        "min_confidence_required": round(min_confidence, 1),\n        "lot": lot, "estimated_risk_brl": estimated_risk_brl,\n        "risk_budget_brl": float(b3_config["risk_per_trade"]),\n        "rr_configured": float(b3_config["rr"]),
+        "confidence": int(confidence),
+        "min_confidence_required": round(min_confidence, 1),
+        "lot": lot, "estimated_risk_brl": estimated_risk_brl,
+        "risk_budget_brl": float(b3_config["risk_per_trade"]),
+        "rr_configured": float(b3_config["rr"]),
         "strategy_reason": analysis.get("reason", ""),
         "trigger_mode": indicators.get("entry_trigger_mode", trigger.get("trigger_mode", "")),
         "trigger_reason": trigger.get("reason", ""),
@@ -476,7 +487,12 @@ async def b3_status():
         "ticks_rejected": rejected, "signals_count": len(signals),
         "strategy": "PURPLE_SIGNAL_GITHUB_MAIN",
         "strategy_version": "V17_RSI14_DIRECTION_KDJ933_CONFIRMATION",
-        "auxiliary_providers": {"status_endpoint": "/api/b3/providers", "signals_enabled": False, "note": "Referências auxiliares não alimentam candles M1."}
+        "auxiliary_providers": {"status_endpoint": "/api/b3/providers", "signals_enabled": False, "note": "Referências auxiliares não alimentam candles M1."},
+        "config_endpoint": "/api/b3/config", "config_updated_at": b3_config_updated_at,
+        "active_config": {"symbol": b3_config["symbol"], "feed_symbol": b3_config["feed_symbol"],
+            "feed_source": b3_config["feed_source"], "session_start": b3_config["session_start"],
+            "session_end": b3_config["session_end"], "max_trades": b3_config["max_trades"],
+            "signals_today": _today_signal_count()}
     }
 
 
