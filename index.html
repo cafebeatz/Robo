@@ -78,7 +78,7 @@ async function loadStatus() {
   $('mode').textContent = data.mode || '—';
   $('tickCount').textContent = Number(data.ticks_received || 0).toLocaleString('pt-BR');
   $('signalCount').textContent = Number(data.signals_count || 0).toLocaleString('pt-BR');
-  $('feedConfigured').textContent = data.feed_configured ? 'Chave configurada' : 'Não configurado';
+  $('feedConfigured').textContent = data.feed_active ? 'Feed ao vivo' : (data.feed_configured ? 'Chave OK • aguardando ticks' : 'Falta configurar');
   const symbols = Object.values(data.symbols || {});
   const fresh = symbols.filter(item => item.fresh);
   $('latency').textContent = fresh.length ? Math.round(Math.min(...fresh.map(item => item.feed_latency_ms ?? item.age_ms ?? 0))) + ' ms' : '—';
@@ -139,9 +139,9 @@ async function loadBtc() {
     Object.entries(data.wallets || {}).map(([name, wallet]) =>
       name + ': ' + ((wallet.btc_positions || []).length) + ' posição(ões) BTC'
     ).join(' | ');
-  $('btcNotice').textContent = data.error
-    ? 'Feed parcialmente indisponível: ' + data.error
-    : 'Dados ao vivo. Livro de ofertas é snapshot cancelável; fluxos ETF e PoR não são gatilhos intradiários.';
+  const sourceText = Object.entries(data.sources || {}).map(([name, status]) => name + ': ' + status).join(' | ');
+  $('btcNotice').textContent = (data.error ? 'Feed parcialmente indisponível: ' + data.error + ' • ' : 'Fontes: ') +
+    sourceText + '. Livro de ofertas é snapshot cancelável; fluxos ETF e PoR não são gatilhos intradiários.';
   $('btcNotice').className = 'notice ' + (data.status === 'live' ? 'ok' : 'warn');
   const signals = signalData.items || [];
   $('btcSignals').innerHTML = signals.map(signal =>
