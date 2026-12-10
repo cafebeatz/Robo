@@ -149,6 +149,8 @@ input:disabled{opacity:.45;cursor:not-allowed}
 <section class="card s12"><h2>Gráficos individuais • Bitcoin</h2><div id="btcSignalCharts" class="signal-chart-grid"><div class="empty">Aguardando sinais BTC.</div></div></section>
 <section class="card s12"><h2>Sinais Bitcoin — estratégia consolidada</h2><div class="tablewrap"><table><thead><tr><th>HORÁRIO</th><th>DIREÇÃO</th><th>ENTRADA</th><th>STOP LOSS</th><th>ALVO 1</th><th>ALVO 2</th><th>CONFIANÇA</th><th>TEMPO DO SINAL (PAPER)</th><th>AGRESSOR</th></tr></thead><tbody id="btcSignals"><tr><td colspan="9" class="empty">Aguardando análise BTC.</td></tr></tbody></table></div></section>
 <section class="card s12 b3-only"><h2>Gráficos individuais • WIN / WDO</h2><div id="b3SignalCharts" class="signal-chart-grid"><div class="empty">Aguardando sinais B3.</div></div></section>
+
+<section class="card s12 b3-only"><h2>Laboratório de estratégia • histórico atrasado D1</h2><p class="small muted">Teste com histórico diário de fim de dia da brapi. A API não fornece abertura real nesses contratos; o motor usa fechamento anterior como proxy, identificado abaixo. Não é M1 nem sinal operacional.</p><div class="feedline" style="gap:10px;flex-wrap:wrap"><label for="dailyTestSymbol">Contrato</label><input id="dailyTestSymbol" value="WINZ26" maxlength="8" style="max-width:130px"><button id="runDailyTest" type="button">ANALISAR HISTÓRICO</button><span id="dailyTestStatus" class="muted">Aguardando teste.</span></div><div id="dailyTestNotice" class="notice warn" style="margin-top:10px">Modo de teste isolado • ordens desabilitadas.</div><div id="dailyTestChart" class="signal-chart-grid"><div class="empty">Execute a análise para carregar o gráfico diário.</div></div><div id="dailyTestDetails" class="strategy-grid"></div></section>
 <section class="card s12 b3-only"><h2>Sinais B3 recentes</h2><div class="tablewrap"><table><thead><tr><th>HORÁRIO DO FEED</th><th>CONTRATO</th><th>DIREÇÃO</th><th>ENTRADA</th><th>STOP</th><th>STOP WIN</th><th>RISCO (PTS)</th><th>RELAÇÃO R/R</th><th>ORIGEM</th></tr></thead><tbody id="signals"><tr><td colspan="9" class="empty">Nenhum sinal recebido.</td></tr></tbody></table></div></section>
 <section class="card s12 b3-only" id="strategyPanel">
 <h2>Leitura da estratégia • Contexto + gatilho</h2>
@@ -314,7 +316,43 @@ async function loadSignals() {
     '</td><td>' + fmt(signal.rr) + '</td><td>' + esc(signal.source) + '</td></tr>'
   ).join('');
 }
-async function loadB3References() {
+
+async function runDailyReferenceTest(){
+  const symbol=String($('dailyTestSymbol')?.value||'WINZ26').trim().toUpperCase();
+  $('dailyTestStatus').textContent='Consultando histórico diário...';
+  $('dailyTestNotice').textContent='Buscando dados de fim de dia na brapi. Nenhum sinal operacional será criado.';
+  $('dailyTestChart').innerHTML='<div class="empty">Carregando histórico...</div>';
+  $('dailyTestDetails').innerHTML='';
+  try{
+    const response=await fetch(endpoint('/api/b3/test/daily?symbol='+encodeURIComponent(symbol)+'&limit=180'),{cache:'no-store'});
+    const data=await response.json();
+    if(!response.ok) throw new Error(data.detail||('HTTP '+response.status));
+    $('dailyTestStatus').textContent=data.candles_count+' candles D1 • '+(data.last_candle_date||'');
+    $('dailyTestNotice').textContent=(data.note||'Teste concluído.')+' '+(data.open_proxy_note||'');
+    $('dailyTestNotice').className='notice warn';
+    if(data.signal){
+      renderSignalChartCards('dailyTestChart',[data.signal],'D1 TESTE');
+      $('dailyTestDetails').innerHTML=[
+        strategyTile('RESULTADO',data.signal.direction+' • confiança heurística '+data.signal.confidence+'/100',data.signal.direction==='COMPRA'?'positive':'negative'),
+        strategyTile('ENTRADA D1',fmt(data.signal.entry,2)),
+        strategyTile('STOP LOSS',fmt(data.signal.stop_loss,2)),
+        strategyTile('ALVO D1',fmt(data.signal.take_profit,2)),
+        strategyTile('FONTE',data.source+' • fim de dia'),
+        strategyTile('ABERTURA',data.open_proxy_used?'Proxy: fechamento anterior':'Abertura retornada pela fonte')
+      ].join('');
+    }else{
+      $('dailyTestChart').innerHTML='<div class="empty">Sem direção confirmada pela estratégia neste último candle diário. Isso também é um resultado válido do teste.</div>';
+      const a=data.analysis||{};
+      $('dailyTestDetails').innerHTML=[strategyTile('RESULTADO','NEUTRO • sem entrada confirmada'),strategyTile('MOTIVO',a.reason||'Confluência insuficiente'),strategyTile('ÚLTIMO FECHAMENTO',fmt(data.latest_close,2)),strategyTile('FONTE',data.source+' • D1 fim de dia')].join('');
+    }
+  }catch(error){
+    $('dailyTestStatus').textContent='Falha na consulta';
+    $('dailyTestNotice').textContent=error.message;
+    $('dailyTestNotice').className='notice warn';
+    $('dailyTestChart').innerHTML='<div class="empty">Não foi possível carregar o histórico. Verifique BRAPI_API_KEY/plano e o código do contrato.</div>';
+  }
+}
+\nasync function loadB3References() {
   const response = await fetch(endpoint('/api/b3/providers'), {cache:'no-store'});
   if (!response.ok) throw new Error('Referências B3 HTTP ' + response.status);
   const data = await response.json();
