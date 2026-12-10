@@ -504,9 +504,50 @@ async def collect_once():
             ),
         })
 
+    # Cada corretora analisa seus próprios candles fechados; não misturamos
+    # volumes nem OHLC entre mercados com liquidez e janelas diferentes.
+    exchange_analyses = {}
+    for exchange, (exchange_price, exchange_rows) in parsed.items():
+        try:
+            result = analyze_candles(exchange_rows)
+            exchange_indicators = result.get("indicators") or {}
+            exchange_analyses[exchange] = {
+                "direction": str(result.get("direction", "NEUTRO")).upper(),
+                "ready": bool(result.get("ready")),
+                "confidence": int(result.get("confidence", 0) or 0),
+                "reason": result.get("reason"),
+                "strategy_version": exchange_indicators.get("strategy_version", "UNKNOWN"),
+                "price": round(float(exchange_price), 2),
+                "candles": len(exchange_rows),
+            }
+        except Exception as exc:
+            exchange_analyses[exchange] = {
+                "direction": "NEUTRO", "ready": False, "confidence": 0,
+                "reason": _status(exc), "price": round(float(exchange_price), 2),
+                "candles": len(exchange_rows),
+            }
+
     analysis = analyze_candles(rows)
     indicators = analysis.get("indicators") or {}
-    direction = str(analysis.get("direction", "NEUTRO")).upper()
+    ready_votes = {
+        name: item for name, item in exchange_analyses.items()
+        if item.get("ready") and item.get("direction") in ("CALL", "PUT")
+    }
+    call_votes = sum(1 for item in ready_votes.values() if item["direction"] == "CALL")
+    put_votes = sum(1 for item in ready_votes.values() if item["direction"] == "PUT")
+    direction = (
+        "CALL" if call_votes >= 2 and call_votes > put_votes else
+        "PUT" if put_votes >= 2 and put_votes > call_votes else
+        "NEUTRO"
+    )
+    agreeing = call_votes if direction == "CALL" else put_votes if direction == "PUT" else 0
+    exchange_count = len(ready_votes)
+    agreement_pct = round(100 * agreeing / exchange_count, 1) if exchange_count else 0.0
+    # Preço de entrada é a mediana dos preços spot disponíveis nas corretoras.
+    prices = sorted(float(item[0]) for item in parsed.values() if float(item[0]) > 0)
+    entry_price = prices[len(prices) // 2] if len(prices) % 2 else (
+        (prices[len(prices)//2 - 1] + prices[len(prices)//2]) / 2 if prices else price
+    )
     candle_id = int(rows[-1]["open_time"])
     imbalance = book.get("imbalance")
     flow_delta = aggressors.get("cross_exchange_delta_ratio", aggressors.get("delta_btc"))
@@ -516,26 +557,43 @@ async def collect_once():
     tape_opposes = flow_delta is not None and (
         (direction == "CALL" and flow_delta < 0) or
         (direction == "PUT" and flow_delta > 0))
-    levels = _fib_targets(direction, price, indicators, rows) if direction in ("CALL", "PUT") else None
+    base_confidence = (
+        sum(item["confidence"] for item in ready_votes.values()) / exchange_count
+        if exchange_count else 0
+    )
+    confidence = int(max(0, min(95, round(
+        base_confidence * (0.70 + 0.30 * agreement_pct / 100)
+        + (2 if direction == "CALL" and imbalance is not None and imbalance > 0.12 else
+           2 if direction == "PUT" and imbalance is not None and imbalance < -0.12 else 0)
+        + (2 if direction == "CALL" and flow_delta is not None and flow_delta > 0.05 else
+           2 if direction == "PUT" and flow_delta is not None and flow_delta < -0.05 else 0)
+        - (3 if book_opposes else 0) - (3 if tape_opposes else 0)
+    ))))
+    levels = _fib_targets(direction, entry_price, indicators, rows) if direction in ("CALL", "PUT") else None
 
-    # Cada candle fechado só pode ser avaliado uma vez; elimina sinais duplicados/inversões no mesmo M1.
+    # Sinal só é criado quando pelo menos duas corretoras independentes concordam.
     if candle_id != last_evaluated_candle:
         last_evaluated_candle = candle_id
-        # Book/tape ficam como contexto; não vetam sozinhos um gatilho válido.
         if analysis.get("ready") and direction in ("CALL", "PUT") and levels:
             signal = {
                 "id": "BTC:" + str(candle_id), "candle_id": candle_id,
                 "symbol": "BTCUSD", "direction": "COMPRA" if direction == "CALL" else "VENDA",
-                "entry": round(price, 2), **levels,
-                "confidence": int(analysis.get("confidence", 0) or 0),
-                "strategy": "PURPLE_SIGNAL_GITHUB_MAIN",
+                "entry": round(entry_price, 2), **levels,
+                "confidence": confidence,
+                "exchange_confirmations": exchange_analyses,
+                "exchange_agreement_pct": agreement_pct,
+                "exchange_votes": {"buy": call_votes, "sell": put_votes, "total": exchange_count},
+                "price_sources": {name.upper(): round(value[0], 2) for name, value in parsed.items()},
+                "strategy": "PURPLE_SIGNAL_MULTI_EXCHANGE",
                 "strategy_version": indicators.get("strategy_version", "UNKNOWN"),
-                "strategy_reason": analysis.get("reason"),
+                "strategy_reason": "CONFLUENCIA_MULTI_EXCHANGE: " + str(agreeing) + "/" + str(exchange_count) + " corretoras confirmaram a direção; " + str(analysis.get("reason") or ""),
                 "fib_zone": indicators.get("fibonacci_zone"),
                 "book_imbalance": imbalance,
+                "book_sources": [src.upper() for src, _ in books],
                 "aggressor": aggressors.get("cross_exchange_dominant_aggressor", aggressors.get("dominant_aggressor")),
                 "flow_delta_btc": aggressors.get("delta_btc"),
                 "flow_delta_ratio": flow_delta,
+                "trade_sources": [src.upper() for src, _ in trade_sets],
                 "book_opposes_strategy": bool(book_opposes),
                 "tape_opposes_strategy": bool(tape_opposes),
                 "timestamp": datetime.now(timezone.utc).isoformat(),
