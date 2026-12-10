@@ -825,3 +825,86 @@ async def b3_stream(ws: WebSocket):
         pass
     finally:
         clients.discard(ws)
+
+
+# --- ActivTrades MetaTrader 5: ingestão somente leitura ---
+mt5_snapshot = {"status": "waiting_for_windows_bridge", "received_at_ms": None,
+                "generated_at_ms": None, "terminal": {}, "symbols": [],
+                "symbols_count": 0, "source": "ActivTrades MT5"}
+MT5_MAX_AGE_MS = int(os.getenv("MT5_MAX_AGE_MS", "20000"))
+
+
+class MT5SnapshotIn(BaseModel):
+    generated_at_ms: int = Field(gt=0)
+    terminal: dict = Field(default_factory=dict)
+    symbols: List[dict] = Field(default_factory=list, max_length=200)
+
+
+@app.post("/api/mt5/snapshot")
+async def ingest_mt5_snapshot(payload: MT5SnapshotIn,
+                               x_mt5_ingest_key: str | None = Header(default=None)):
+    secret = os.getenv("MT5_INGEST_KEY", "").strip()
+    if not secret or x_mt5_ingest_key != secret:
+        raise HTTPException(status_code=401, detail="MT5 não autorizado. Configure MT5_INGEST_KEY no Render.")
+    now_ms = time.time_ns() // 1_000_000
+    age = now_ms - int(payload.generated_at_ms)
+    if age < -5000 or age > 60000:
+        raise HTTPException(status_code=422, detail="Snapshot MT5 com horário inválido ou muito antigo.")
+    clean_symbols = []
+    for item in payload.symbols[:200]:
+        if not isinstance(item, dict) or not item.get("symbol"):
+            continue
+        try:
+            clean = {
+                "symbol": str(item["symbol"])[:64],
+                "description": str(item.get("description") or "")[:160],
+                "path": str(item.get("path") or "")[:160],
+                "currency_base": str(item.get("currency_base") or "")[:12],
+                "currency_profit": str(item.get("currency_profit") or "")[:12],
+                "trade_mode": item.get("trade_mode"),
+                "bid": float(item["bid"]) if item.get("bid") is not None else None,
+                "ask": float(item["ask"]) if item.get("ask") is not None else None,
+                "last": float(item["last"]) if item.get("last") is not None else None,
+                "volume": float(item.get("volume") or 0),
+                "time_msc": int(item.get("time_msc") or 0),
+                "book": [row for row in (item.get("book") or [])[:20]
+                         if isinstance(row, dict)],
+                "rates_m1": [row for row in (item.get("rates_m1") or [])[-120:]
+                             if isinstance(row, dict)],
+                "quote_age_ms": max(0, now_ms - int(item.get("time_msc") or now_ms))
+                                if item.get("time_msc") else None,
+            }
+            clean_symbols.append(clean)
+        except (TypeError, ValueError, OverflowError):
+            continue
+    mt5_snapshot.update({
+        "status": "live" if clean_symbols else "connected_no_symbols",
+        "received_at_ms": now_ms,
+        "generated_at_ms": int(payload.generated_at_ms),
+        "terminal": payload.terminal,
+        "symbols": clean_symbols,
+        "symbols_count": len(clean_symbols),
+        "source": "ActivTrades MT5",
+    })
+    return {"accepted": True, "symbols_received": len(clean_symbols),
+            "received_at_ms": now_ms, "read_only": True, "orders_enabled": False}
+
+
+@app.get("/api/mt5/status")
+async def mt5_status():
+    now_ms = time.time_ns() // 1_000_000
+    received = mt5_snapshot.get("received_at_ms")
+    age = now_ms - received if received else None
+    live = age is not None and 0 <= age <= MT5_MAX_AGE_MS
+    return {**mt5_snapshot, "status": "live" if live else
+            ("stale" if received else "waiting_for_windows_bridge"),
+            "age_ms": age, "fresh": live, "read_only": True,
+            "orders_enabled": False,
+            "book_note": "Profundidade disponibilizada pelo servidor ActivTrades/MT5; não é book consolidado oficial da B3 nem das exchanges."}
+
+
+@app.get("/api/mt5/symbols")
+async def mt5_symbols():
+    status = await mt5_status()
+    return {"status": status["status"], "symbols": status["symbols"],
+            "source": status["source"], "read_only": True}
