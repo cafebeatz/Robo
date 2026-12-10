@@ -280,7 +280,14 @@ def _atr(series: list[dict]) -> Optional[float]:
 
 def _evaluate_closed_candle(symbol: str, closed_candle: dict) -> Optional[dict]:
     selected_symbol = (b3_config.get("feed_symbol") or b3_config.get("symbol") or "").upper()
-    if b3_config.get("feed_source") == "off" or (selected_symbol and symbol != selected_symbol):
+    cedro_enabled = os.getenv("CEDRO_FEED_ENABLED", "false").strip().lower() in ("1", "true", "yes", "on")
+    cedro_symbols = {
+        item.strip().upper()
+        for item in os.getenv("CEDRO_SYMBOLS", "WINZ26,WDOZ26").split(",")
+        if item.strip()
+    } if cedro_enabled else set()
+    allowed_symbols = cedro_symbols or ({selected_symbol} if selected_symbol else set())
+    if b3_config.get("feed_source") == "off" or symbol not in allowed_symbols:
         return None
     now_sp = _market_now()
     if not _within_session(now_sp) or _today_signal_count(now_sp) >= int(b3_config["max_trades"]):
@@ -433,14 +440,20 @@ async def _ingest_cedro_tick(tick: dict):
 @app.on_event("startup")
 async def startup():
     global btc_collector_task
-    # Temporariamente somente Bitcoin: B3/WIN/WDO/Cedro ficam fora do ciclo ativo.
     if btc_collector_task is None or btc_collector_task.done():
         btc_collector_task = asyncio.create_task(run_btc_collector())
+
+    # Ativa os mini contratos somente quando o usuário habilitar o feed Cedro.
+    # Sem credenciais, o adaptador informa missing_credentials e não inventa cotações.
+    cedro_enabled = os.getenv("CEDRO_FEED_ENABLED", "false").strip().lower() in ("1", "true", "yes", "on")
+    if cedro_enabled:
+        cedro_feed.start(asyncio.get_running_loop(), _ingest_cedro_tick)
 
 
 @app.on_event("shutdown")
 async def shutdown():
     global btc_collector_task
+    cedro_feed.stop()
     if btc_collector_task and not btc_collector_task.done():
         btc_collector_task.cancel()
         try:
