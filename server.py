@@ -286,7 +286,10 @@ def _evaluate_closed_candle(symbol: str, closed_candle: dict) -> Optional[dict]:
         for item in os.getenv("CEDRO_SYMBOLS", "WINZ26,WDOZ26").split(",")
         if item.strip()
     } if cedro_enabled else set()
-    allowed_symbols = cedro_symbols or ({selected_symbol} if selected_symbol else set())
+    # Este radar opera somente o contrato selecionado; não mistura WIN com WDO.
+    allowed_symbols = {selected_symbol} if selected_symbol else set()
+    if cedro_enabled and selected_symbol not in cedro_symbols:
+        return None
     if b3_config.get("feed_source") == "off" or symbol not in allowed_symbols:
         return None
     now_sp = _market_now()
@@ -362,7 +365,8 @@ def _evaluate_closed_candle(symbol: str, closed_candle: dict) -> Optional[dict]:
     return {
         "id": f"{symbol}:{candle_id}", "candle_id": candle_id,
         "symbol": symbol, "direction": direction, "entry": round(entry, 2),
-        "stop_loss": round(stop, 2), "take_profit": round(target, 2), "take_profit_2": round(fib_targets[1], 2),
+        "stop_loss": round(stop, 2), "stop_win": round(target, 2),
+        "take_profit": round(target, 2), "take_profit_2": round(fib_targets[1], 2),
         "take_profit_3": round(fib_targets[2], 2),
         "fib_extension_1": 1.272, "fib_extension_2": 1.618, "fib_extension_3": 2.0,
         "fib_swing_high": round(swing_high, 2), "fib_swing_low": round(swing_low, 2),
