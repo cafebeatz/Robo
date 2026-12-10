@@ -498,7 +498,7 @@ async function loadB3References() {
       const price = q.regularMarketPrice ?? q.lastPrice ?? q.price ?? q.close ?? q.regularMarketPreviousClose ?? q.points;
       const priceLabel = price == null ? 'Preço não informado pelo provedor' : fmt(price,2);
       const stamp = q.regularMarketTime ? new Date(q.regularMarketTime * 1000).toLocaleString('pt-BR') : (feed.retrieved_at ? new Date(feed.retrieved_at).toLocaleString('pt-BR') : (feed.updated_at ? new Date(feed.updated_at).toLocaleString('pt-BR') : ''));
-      return '<div class="ref-card"><b>'+esc(symbol)+'</b><b class="ref-price">'+esc(priceLabel)+'</b><div class="ref-meta">Classificação: '+esc(feed.data_class || feed.role || 'referência')+(q.variation != null ? ' • Variação: '+esc(q.variation)+'%' : '')+'</div><div class="ref-meta">Consulta: '+esc(stamp || 'horário não fornecido')+'</div></div>';
+      return '<div class="ref-card"><b>'+esc(symbol)+'</b><b class="ref-price">'+esc(priceLabel)+'</b><div class="ref-meta">Classificação: '+esc(feed.data_class || feed.role || 'referência')+(q.variation != null ? ' • Variação: '+esc(q.variation)+'%' : '')+(q.variation != null ? ' • Variação: '+esc(q.variation)+'%' : '')+'</div><div class="ref-meta">Consulta: '+esc(stamp || 'horário não fornecido')+'</div></div>';
     }).join('');
     const contracts = Object.values(feed.contracts || {}).filter(Boolean).join(', ');
     const details = quoteRows || '<div class="ref-meta">'+esc(feed.note || feed.error || ('Estado: '+(feed.status||'indisponível')))+(contracts?' • Contratos: '+esc(contracts):'')+'</div>';
