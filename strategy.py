@@ -3457,6 +3457,8 @@ def _simultaneous_fusion(indicators: dict, config: dict | None = None) -> dict:
         "active_weights": active_weights,
         "configured_weights": configured_weights,
         "active_modules": module_names,
+        # Compatibilidade com o payload legado: EMA é apenas diagnóstico, sem bônus.
+        "ema_confirmation_bonus": 0.0,
         "reason": (
             "RSI_KDJ_TRIGGER_WITH_WEIGHTED_CONTEXT" if direction != "NEUTRO"
             else trigger_gate.get("reason", "WAITING_PRIMARY_TRIGGER")
