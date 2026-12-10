@@ -8,6 +8,9 @@ from urllib.request import Request, urlopen
 
 state = {
     "status": "waiting_credentials",
+    "official_provider": "hgbrasil",
+    "secondary_provider": "brapi",
+    "reference_priority": ["hgbrasil", "brapi", "dadosdemercado"],
     "feeds": {
         "brapi": {"status": "not_configured", "role": "future_eod_reference"},
         "dadosdemercado": {"status": "not_configured", "role": "daily_reference"},
@@ -54,11 +57,13 @@ async def _brapi():
         quotes = {x.get("symbol"): x for x in data.get("quotes", [])}
     return {
         "status": "live" if quotes else "empty",
-        "role": "future_eod_reference_only",
+        "role": "secondary_future_eod_reference_only",
+        "provider_priority": "secondary",
         "updated_at": datetime.now(timezone.utc).isoformat(),
         "contracts": selected,
         "quotes": quotes,
         "data_class": "END_OF_DAY",
+        "provider_priority": "secondary",
         "can_generate_m1_signals": False,
         "note": "A brapi documenta cotações de futuros WIN/WDO de fim de dia; não são ticks intraday.",
     }
@@ -106,7 +111,8 @@ async def _hgbrasil():
 
     return {
         "status": "connected",
-        "role": "delayed_market_context_only",
+        "role": "official_delayed_market_reference",
+        "provider_priority": "official",
         "valid_key": True,
         "asset": "IBOVESPA",
         "quote": {
@@ -135,6 +141,9 @@ async def collect_once():
     configured = any(x.get("status") in ("live", "empty") for x in feeds.values())
     state.update({
         "status": "reference_data_available" if configured else "waiting_credentials_or_provider",
+        "official_provider": "hgbrasil",
+        "secondary_provider": "brapi",
+        "reference_priority": ["hgbrasil", "brapi", "dadosdemercado"],
         "feeds": feeds,
         "checked_at": datetime.now(timezone.utc).isoformat(),
         "signals_enabled": False,
