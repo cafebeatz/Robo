@@ -154,6 +154,14 @@ footer{color:#777f9e}
 .strategy-readout.good{border-color:rgba(82,224,176,.3)}.strategy-readout.bad{border-color:rgba(255,113,140,.3)}.strategy-readout.neutral{border-color:rgba(155,130,255,.28)}
 @media(max-width:850px){.strategy-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:560px){.strategy-grid{grid-template-columns:1fr}}
+
+/* Painel de referências B3: dados EOD/atrasados, nunca sinal operacional. */
+.ref-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin-top:12px}
+.ref-card{border:1px solid var(--line);border-radius:10px;background:rgba(9,14,29,.55);padding:12px;min-width:0}
+.ref-card b{display:block;color:var(--text);font-size:13px}
+.ref-card .ref-meta{font-size:11px;color:var(--muted);margin-top:5px;overflow-wrap:anywhere}
+.ref-price{font-size:20px!important;color:var(--cyan)!important;margin-top:8px}
+.ref-warn{color:var(--amber)!important}
 </style>
 </head>
 <body>
@@ -210,6 +218,17 @@ footer{color:#777f9e}
 
 <section class="card s4 b3-only"><h2>Conexão da API</h2><label class="small muted" for="apiBase">ENDEREÇO BASE DA API</label><input id="apiBase" placeholder="Deixe vazio para usar este domínio"><div class="actions" style="margin-top:10px"><button id="saveApi">Aplicar endereço</button></div><p class="small muted">Rotas utilizadas: /api/b3/status, /api/b3/signals e /api/b3/stream.</p><div class="notice">A chave de ingestão não é solicitada nem exibida neste painel. Configure B3_INGEST_KEY somente no ambiente seguro do servidor e no adaptador autorizado.</div><div class="small muted" style="margin-top:12px"><b>Contrato para o fornecedor:</b> POST /api/b3/tick (um negócio) ou POST /api/b3/tick/batch (até 500 negócios), cabeçalho X-B3-Ingest-Key e JSON com symbol, price, volume, exchange_ts_ms e source. Consulte <code>/api/b3/integration</code> para o esquema e exemplos. Os exemplos são apenas estrutura, não preços reais.</div><div id="cedroStatus" class="notice warn" style="margin-top:10px">Adaptador Cedro instalado no backend. Ativação depende de credenciais e permissão RealTime no Render.</div><p class="small muted">Integração nativa Cedro Crystal: configure no Render CEDRO_FEED_ENABLED=true, CEDRO_USER, CEDRO_PASSWORD, CEDRO_SYMBOLS (contratos vigentes, separados por vírgula) e CEDRO_ACTIVE_REALTIME=true. O conector assina GQT (fita de negócios) e encaminha ticks reais ao mesmo validador M1. Não coloque usuário, senha ou chaves neste painel.</p></section>
 <section class="card s8 b3-only"><h2>Contratos monitorados</h2><div id="symbols"><div class="empty">Aguardando ticks autorizados de WIN ou WDO.</div></div></section>
+<section class="card s12" id="b3ReferencePanel">
+ <h2>WIN / WDO • Radar de referências públicas</h2>
+ <p class="small muted">Consulta automática de referências públicas. Cotações de futuros disponíveis via provedor podem ser de fim de dia; outras fontes podem ser atrasadas ou apenas contexto de mercado. Não são ticks em tempo real, não alimentam candles M1 e não geram sinais.</p>
+ <div class="stats" style="grid-template-columns:repeat(3,1fr)">
+  <div class="stat"><b id="b3RefStatus">CONSULTANDO</b><span>ESTADO DAS FONTES</span></div>
+  <div class="stat"><b id="b3RefChecked">—</b><span>ÚLTIMA CONSULTA</span></div>
+  <div class="stat"><b>DESATIVADOS</b><span>SINAIS WIN/WDO COM DADOS ATRASADOS</span></div>
+ </div>
+ <div id="b3RefNotice" class="notice warn">Buscando referências públicas; nenhum preço será estimado.</div>
+ <div id="b3RefCards" class="ref-grid"><div class="empty">Aguardando resposta dos provedores.</div></div>
+</section>
 <section class="card s12" id="btcPanel"><h2>Bitcoin • BTCUSDT | Estratégia Purple Signal</h2>
 <div class="stats">
 <div class="stat"><b id="btcPrice">—</b><span>PREÇO BINANCE (USD)</span></div>
@@ -459,6 +478,34 @@ async function loadSignals() {
     '</td><td>' + fmt(signal.rr) + '</td><td>' + esc(signal.source) + '</td></tr>'
   ).join('');
 }
+async function loadB3References() {
+  const response = await fetch(endpoint('/api/b3/providers'), {cache:'no-store'});
+  if (!response.ok) throw new Error('Referências B3 HTTP ' + response.status);
+  const data = await response.json();
+  const feeds = data.feeds || {};
+  const names = Object.keys(feeds);
+  const checked = data.checked_at ? new Date(data.checked_at).toLocaleString('pt-BR') : '—';
+  $('b3RefChecked').textContent = checked;
+  const available = names.filter(name => ['live','empty'].includes(String(feeds[name]?.status||''))).length;
+  $('b3RefStatus').textContent = available ? available + '/' + names.length + ' CONSULTADAS' : 'SEM DADOS';
+  $('b3RefNotice').textContent = data.warning || 'Referências auxiliares não alimentam sinais.';
+  $('b3RefNotice').className = 'notice warn';
+  const cards = [];
+  for (const [name, feed] of Object.entries(feeds)) {
+    const title = ({brapi:'brapi • futuros WIN/WDO',dadosdemercado:'Dados de Mercado • referência',hgbrasil:'HG Brasil • referência'})[name] || name;
+    const quotes = feed.quotes || {};
+    const quoteRows = Object.entries(quotes).map(([symbol,q]) => {
+      const price = q.regularMarketPrice ?? q.lastPrice ?? q.price ?? q.close ?? q.regularMarketPreviousClose;
+      const priceLabel = price == null ? 'Preço não informado pelo provedor' : fmt(price,2);
+      const stamp = q.regularMarketTime ? new Date(q.regularMarketTime * 1000).toLocaleString('pt-BR') : (feed.updated_at ? new Date(feed.updated_at).toLocaleString('pt-BR') : '');
+      return '<div class="ref-card"><b>'+esc(symbol)+'</b><b class="ref-price">'+esc(priceLabel)+'</b><div class="ref-meta">Classificação: '+esc(feed.data_class || feed.role || 'referência')+'</div><div class="ref-meta">Consulta: '+esc(stamp || 'horário não fornecido')+'</div></div>';
+    }).join('');
+    const contracts = Object.values(feed.contracts || {}).filter(Boolean).join(', ');
+    const details = quoteRows || '<div class="ref-meta">'+esc(feed.note || feed.error || ('Estado: '+(feed.status||'indisponível')))+(contracts?' • Contratos: '+esc(contracts):'')+'</div>';
+    cards.push('<article class="ref-card"><b>'+esc(title)+'</b><div class="ref-meta">Estado da consulta: '+esc(feed.status || 'indisponível')+'</div><div class="ref-meta">Tipo: '+esc(feed.data_class || feed.role || 'referência auxiliar')+'</div>'+details+'</article>');
+  }
+  $('b3RefCards').innerHTML = cards.length ? cards.join('') : '<div class="empty">Nenhum provedor retornou dados.</div>';
+}
 function renderBtcLevels(signal, price) {
   const canvas = $('btcLevelsChart');
   const ctx = canvas.getContext('2d');
@@ -550,6 +597,13 @@ async function refresh() {
     $('btcNotice').textContent = 'Motor BTC indisponível: ' + error.message;
     $('btcNotice').className = 'notice warn';
   }
+  try {
+    await loadB3References();
+  } catch (error) {
+    $('b3RefStatus').textContent = 'ERRO';
+    $('b3RefNotice').textContent = 'Não foi possível consultar as referências: ' + error.message;
+    $('b3RefNotice').className = 'notice warn';
+  }
 }
 function connectStream() {
   if (socket) { socket.close(); socket = null; }
@@ -557,6 +611,7 @@ function connectStream() {
 $('refresh').onclick = refresh;
 refresh();
 setInterval(refresh, 5000);
+setInterval(loadB3References, 180000);
 </script>
 </body>
 </html>
