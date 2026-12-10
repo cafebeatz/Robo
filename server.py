@@ -439,12 +439,16 @@ async def _ingest_cedro_tick(tick: dict):
 
 @app.on_event("startup")
 async def startup():
-    global btc_collector_task
+    global btc_collector_task, b3_provider_task
     if btc_collector_task is None or btc_collector_task.done():
         btc_collector_task = asyncio.create_task(run_btc_collector())
 
-    # Ativa os mini contratos somente quando o usuário habilitar o feed Cedro.
-    # Sem credenciais, o adaptador informa missing_credentials e não inventa cotações.
+    # Referências públicas WIN/WDO (EOD/atrasadas) são coletadas separadamente.
+    # Nunca alimentam candles M1 nem geram sinais.
+    if b3_provider_task is None or b3_provider_task.done():
+        b3_provider_task = asyncio.create_task(run_b3_provider_collector())
+
+    # O Cedro só gera ticks M1 quando houver credenciais e licença válidas.
     cedro_enabled = os.getenv("CEDRO_FEED_ENABLED", "false").strip().lower() in ("1", "true", "yes", "on")
     if cedro_enabled:
         cedro_feed.start(asyncio.get_running_loop(), _ingest_cedro_tick)
@@ -452,14 +456,15 @@ async def startup():
 
 @app.on_event("shutdown")
 async def shutdown():
-    global btc_collector_task
+    global btc_collector_task, b3_provider_task
     cedro_feed.stop()
-    if btc_collector_task and not btc_collector_task.done():
-        btc_collector_task.cancel()
-        try:
-            await btc_collector_task
-        except asyncio.CancelledError:
-            pass
+    for task in (btc_collector_task, b3_provider_task):
+        if task and not task.done():
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
 
 
 @app.get("/", include_in_schema=False)
