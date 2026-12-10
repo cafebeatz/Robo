@@ -284,7 +284,7 @@ const base = () => ($('apiBase').value || '').trim().replace(/\/+$/, '');
 const endpoint = path => (base() || location.origin) + path;
 let socket = null;
 const b3Styles = document.createElement('style');
-b3Styles.textContent = '.b3-only{display:none!important}';
+b3Styles.textContent = ''; // Exibe o painel WIN/WDO e seus gráficos.
 document.head.appendChild(b3Styles);
 
 function setApi(ok, message) {
@@ -589,10 +589,15 @@ async function loadBtc() {
 
 async function refresh() {
   try {
-    await loadBtc();
-    setApi(true, 'API ONLINE • BTC');
+    await loadStatus();
+    await loadSignals();
   } catch (error) {
-    setApi(false, 'API BTC INDISPONÍVEL');
+    $('feedNotice').textContent = 'Falha ao consultar WIN/WDO: ' + error.message;
+    $('feedNotice').className = 'notice warn';
+  }
+  try {
+    await loadBtc();
+  } catch (error) {
     $('btcState').textContent = 'OFFLINE';
     $('btcNotice').textContent = 'Motor BTC indisponível: ' + error.message;
     $('btcNotice').className = 'notice warn';
@@ -609,6 +614,18 @@ function connectStream() {
   if (socket) { socket.close(); socket = null; }
 }
 $('refresh').onclick = refresh;
+loadConfig().catch(error => {
+  $('configNotice').textContent = 'Não foi possível carregar parâmetros: ' + error.message;
+  $('configNotice').className = 'notice warn';
+});
+$('saveConfig').onclick = () => saveConfig().catch(error => {
+  $('configNotice').textContent = error.message;
+  $('configNotice').className = 'notice bad';
+});
+$('reloadConfig').onclick = () => loadConfig().catch(error => {
+  $('configNotice').textContent = error.message;
+  $('configNotice').className = 'notice bad';
+});
 refresh();
 setInterval(refresh, 5000);
 setInterval(loadB3References, 180000);
