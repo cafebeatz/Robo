@@ -11,6 +11,8 @@ from strategy import analyze_candles
 BINANCE = "https://api.binance.com"
 COINBASE = "https://api.exchange.coinbase.com"
 KRAKEN = "https://api.kraken.com/0/public"
+KUCOIN = "https://api.kucoin.com"
+HYPERLIQUID = "https://api.hyperliquid.xyz/info"
 
 state = {
     "status": "starting", "mode": "PAPER_ONLY", "orders_enabled": False,
@@ -36,6 +38,62 @@ def _request(url):
 
 async def _get(url):
     return await asyncio.to_thread(_request, url)
+
+
+def _post_json(url, payload):
+    req = Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"User-Agent": "Purple-Signal/1.0", "Content-Type": "application/json"},
+        method="POST",
+    )
+    with urlopen(req, timeout=8) as response:
+        return json.loads(response.read().decode("utf-8"))
+
+
+async def _post(url, payload):
+    return await asyncio.to_thread(_post_json, url, payload)
+
+
+async def _get_micro(source, kind, url=None):
+    if source == "hyperliquid":
+        request_type = "l2Book" if kind == "book" else "recentTrades"
+        return await _post(HYPERLIQUID, {"type": request_type, "coin": "BTC"})
+    if source == "kucoin":
+        endpoint = ("/api/v3/market/orderbook/level2?symbol=BTC-USDT"
+                    if kind == "book" else "/api/v1/market/histories?symbol=BTC-USDT")
+        return await _get(KUCOIN + endpoint)
+    return await _get(url)
+
+
+def _hyperliquid_parse(candles, mids):
+    now_ms = int(time.time() * 1000)
+    rows = []
+    for k in candles:
+        # Exclui o candle M1 ainda em formação.
+        if int(k.get("T", 0)) >= now_ms:
+            continue
+        rows.append({
+            "open_time": int(k["t"]), "open": float(k["o"]),
+            "high": float(k["h"]), "low": float(k["l"]),
+            "close": float(k["c"]), "volume": float(k["v"]),
+        })
+    rows.sort(key=lambda x: x["open_time"])
+    price = float(mids["BTC"])
+    return price, rows
+
+
+def _kucoin_parse(candles, ticker):
+    payload = candles.get("data", [])
+    rows = [{
+        "open_time": int(k[0]) * 1000, "open": float(k[1]),
+        "high": float(k[3]), "low": float(k[4]),
+        "close": float(k[2]), "volume": float(k[5]),
+    } for k in payload]
+    rows.sort(key=lambda x: x["open_time"])
+    data = ticker.get("data") or {}
+    price = float(data.get("last") or data.get("price"))
+    return price, rows
 
 
 def _status(result):
@@ -77,6 +135,13 @@ def _parse_book(source, raw):
         bids, asks = raw.get("bids", []), raw.get("asks", [])
     elif source == "coinbase":
         bids, asks = raw.get("bids", []), raw.get("asks", [])
+    elif source == "kucoin":
+        data = raw.get("data") or {}
+        bids, asks = data.get("bids", []), data.get("asks", [])
+    elif source == "hyperliquid":
+        levels = raw.get("levels") or [[], []]
+        bids = [[x.get("px"), x.get("sz")] for x in levels[0]]
+        asks = [[x.get("px"), x.get("sz")] for x in levels[1]]
     else:
         result = raw.get("result", {})
         key = next(iter(result), None)
@@ -174,6 +239,18 @@ def _parse_trades(source, raw):
             side = "COMPRA" if maker == "sell" else "VENDA"
             ts = int(datetime.fromisoformat(x["time"].replace("Z", "+00:00")).timestamp() * 1000)
             trades.append((ts, float(x["price"]), float(x["size"]), side))
+    elif source == "hyperliquid":
+        for x in raw if isinstance(raw, list) else []:
+            side = "COMPRA" if str(x.get("side", "")).upper() == "B" else "VENDA"
+            trades.append((int(x.get("time", 0)), float(x["px"]), float(x["sz"]), side))
+    elif source == "kucoin":
+        data = raw.get("data") or []
+        for x in data:
+            side = "COMPRA" if str(x.get("side", "")).lower() == "buy" else "VENDA"
+            stamp = int(x.get("time", 0))
+            if stamp < 10_000_000_000:
+                stamp *= 1000
+            trades.append((stamp, float(x["price"]), float(x["size"]), side))
     else:
         result = raw.get("result", {})
         key = next((k for k in result if k != "last"), None)
@@ -272,7 +349,44 @@ async def collect_once():
             parsed.pop(source, None)
             source_status[source] = _status(exc)
 
-    selected = next((x for x in ("binance", "coinbase", "kraken") if x in parsed), None)
+    # Fontes adicionais independentes: Hyperliquid (POST /info) e KuCoin (REST público).
+    now_ms = int(time.time() * 1000)
+    hl_start = now_ms - 260 * 60 * 1000
+    hl_jobs = await asyncio.gather(
+        _post(HYPERLIQUID, {"type": "candleSnapshot", "req": {
+            "coin": "BTC", "interval": "1m", "startTime": hl_start, "endTime": now_ms
+        }}),
+        _post(HYPERLIQUID, {"type": "allMids"}),
+        return_exceptions=True,
+    )
+    try:
+        if isinstance(hl_jobs[0], Exception): raise hl_jobs[0]
+        if isinstance(hl_jobs[1], Exception): raise hl_jobs[1]
+        parsed["hyperliquid"] = _hyperliquid_parse(hl_jobs[0], hl_jobs[1])
+        if len(parsed["hyperliquid"][1]) < 100:
+            raise ValueError("Histórico Hyperliquid menor que 100 candles fechados")
+        source_status["hyperliquid"] = "live"
+    except Exception as exc:
+        parsed.pop("hyperliquid", None)
+        source_status["hyperliquid"] = _status(exc)
+
+    kucoin_jobs = await asyncio.gather(
+        _get(KUCOIN + "/api/v1/market/candles?symbol=BTC-USDT&type=1min"),
+        _get(KUCOIN + "/api/v1/market/stats?symbol=BTC-USDT"),
+        return_exceptions=True,
+    )
+    try:
+        if isinstance(kucoin_jobs[0], Exception): raise kucoin_jobs[0]
+        if isinstance(kucoin_jobs[1], Exception): raise kucoin_jobs[1]
+        parsed["kucoin"] = _kucoin_parse(kucoin_jobs[0], kucoin_jobs[1])
+        if len(parsed["kucoin"][1]) < 100:
+            raise ValueError("Histórico KuCoin menor que 100 candles fechados")
+        source_status["kucoin"] = "live"
+    except Exception as exc:
+        parsed.pop("kucoin", None)
+        source_status["kucoin"] = _status(exc)
+
+    selected = next((x for x in ("binance", "coinbase", "hyperliquid", "kucoin", "kraken") if x in parsed), None)
     if not selected:
         state.update({"status": "degraded", "error": "Nenhuma exchange forneceu candles válidos",
                       "sources": source_status})
@@ -303,42 +417,67 @@ async def collect_once():
         "kraken": (
             KRAKEN + "/Depth?pair=XBTUSD&count=100",
             KRAKEN + "/Trades?pair=XBTUSD"
-        )
+        ),
+        "kucoin": (None, None),
+        "hyperliquid": (None, None),
     }
-    # Book e tape têm fallback independente: uma falha/limite de uma exchange
-    # não deixa o painel sem microestrutura se outra fonte estiver disponível.
-    preference = [selected] + [x for x in ("binance", "coinbase", "kraken") if x != selected]
+    # Consulta book e negócios em todas as exchanges; mantém a origem de cada snapshot.
+    preference = [selected] + [x for x in ("binance", "coinbase", "hyperliquid", "kucoin", "kraken") if x != selected]
     micro_tasks = [
-        _get(url)
-        for source in preference
-        for url in micro_urls[source]
+        _get_micro(source, kind, micro_urls[source][0 if kind == "book" else 1])
+        for source in preference for kind in ("book", "trades")
     ]
     micro_results = await asyncio.gather(*micro_tasks, return_exceptions=True)
-    book, aggressors = {}, {}
-    book_source = trades_source = None
+    books, trade_sets = [], []
     book_raw = trades_raw = RuntimeError("Nenhuma exchange forneceu microestrutura")
     for idx, source in enumerate(preference):
-        raw = micro_results[idx * 2]
-        if not isinstance(raw, Exception):
+        raw_book, raw_trades = micro_results[idx * 2], micro_results[idx * 2 + 1]
+        if not isinstance(raw_book, Exception):
             try:
-                book = _parse_book(source, raw)
-                book_source, book_raw = source, raw
-                break
+                parsed_book = _parse_book(source, raw_book)
+                books.append((source, parsed_book))
+                book_raw = raw_book
             except Exception as exc:
                 book_raw = exc
         else:
-            book_raw = raw
-    for idx, source in enumerate(preference):
-        raw = micro_results[idx * 2 + 1]
-        if not isinstance(raw, Exception):
+            book_raw = raw_book
+        if not isinstance(raw_trades, Exception):
             try:
-                aggressors = _parse_trades(source, raw)
-                trades_source, trades_raw = source, raw
-                break
+                parsed_trades = _parse_trades(source, raw_trades)
+                trade_sets.append((source, parsed_trades))
+                trades_raw = raw_trades
             except Exception as exc:
                 trades_raw = exc
         else:
-            trades_raw = raw
+            trades_raw = raw_trades
+
+    book_source = books[0][0] if books else None
+    book = books[0][1] if books else {}
+    if books:
+        book["exchange_books"] = [{
+            "source": src.upper(), "imbalance": round(float(item.get("imbalance", 0)), 6),
+            "best_bid": item.get("best_bid"), "best_ask": item.get("best_ask"),
+            "bid_volume_btc": round(float(item.get("bid_volume_btc", 0)), 6),
+            "ask_volume_btc": round(float(item.get("ask_volume_btc", 0)), 6),
+            "levels_read": item.get("levels_read", 0),
+        } for src, item in books]
+        book["imbalance"] = round(sum(float(item.get("imbalance", 0)) for _, item in books) / len(books), 6)
+    trades_source = trade_sets[0][0] if trade_sets else None
+    aggressors = trade_sets[0][1] if trade_sets else {}
+    if trade_sets:
+        buy_total = sum(float(item.get("aggressor_buy_btc", 0)) for _, item in trade_sets)
+        sell_total = sum(float(item.get("aggressor_sell_btc", 0)) for _, item in trade_sets)
+        total = buy_total + sell_total
+        delta = buy_total - sell_total
+        aggressors.update({
+            "sources": [src.upper() for src, _ in trade_sets],
+            "aggressor_buy_btc": round(buy_total, 6),
+            "aggressor_sell_btc": round(sell_total, 6),
+            "delta_btc": round(delta, 6),
+            "buy_share_pct": round(100 * buy_total / total, 2) if total else 50,
+            "sell_share_pct": round(100 * sell_total / total, 2) if total else 50,
+            "dominant_aggressor": "COMPRADOR" if delta > 0 else "VENDEDOR" if delta < 0 else "EQUILIBRADO",
+        })
 
     analysis = analyze_candles(rows)
     indicators = analysis.get("indicators") or {}
@@ -393,7 +532,12 @@ async def collect_once():
 
     source_status.update({
         "price_and_candles": selected,
+        "price_sources": {name.upper(): {"status": source_status.get(name, "unavailable"),
+                                         "price": round(value[0], 2) if name in parsed else None}
+                          for name, value in parsed.items()},
         "order_book": _status(book_raw),
+        "order_book_sources": [src.upper() for src, _ in books],
+        "executed_trades_sources": [src.upper() for src, _ in trade_sets],
         "order_book_source": book_source.upper() if book_source else None,
         "executed_trades": _status(trades_raw),
         "executed_trades_source": trades_source.upper() if trades_source else None
@@ -401,6 +545,7 @@ async def collect_once():
     state.update({
         "status": "live", "last_update": datetime.now(timezone.utc).isoformat(),
         "price": price, "price_source": selected.upper(),
+        "price_sources": {name.upper(): round(value[0], 2) for name, value in parsed.items()},
         "candles_loaded": len(rows),
         "strategy_direction": direction,
         "strategy_confidence": int(analysis.get("confidence", 0) or 0),
