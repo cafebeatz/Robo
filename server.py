@@ -899,6 +899,11 @@ async def mt5_status():
     return {**mt5_snapshot, "status": "live" if live else
             ("stale" if received else "waiting_for_windows_bridge"),
             "age_ms": age, "fresh": live, "read_only": True,
+            "account_is_demo": bool(mt5_snapshot.get("terminal", {}).get("account_is_demo", False)),
+            "auto_trade_configured": bool(mt5_snapshot.get("terminal", {}).get("auto_trade_configured", False)),
+            "execution_note": ("Execução local habilitada em modo DEMO; o terminal Windows valida a conta antes de enviar ordens."
+                if mt5_snapshot.get("terminal", {}).get("auto_trade_configured") and mt5_snapshot.get("terminal", {}).get("account_is_demo")
+                else "Execução automática bloqueada. Configure a ponte local, mapeamento do ativo e lote; conta real nunca é aceita."),
             "orders_enabled": False,
             "book_note": "Profundidade disponibilizada pelo servidor ActivTrades/MT5; não é book consolidado oficial da B3 nem das exchanges."}
 
