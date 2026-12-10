@@ -487,6 +487,7 @@ async function refresh() {
 function connectStream() {
   if (socket) { socket.close(); socket = null; }
 }
+if($('runDailyTest')) $('runDailyTest').onclick = runDailyReferenceTest;
 $('refresh').onclick = refresh;
 refresh();
 setInterval(refresh, 5000);
