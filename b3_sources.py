@@ -167,7 +167,7 @@ async def get_future_history(symbol: str, limit: int = 180):
     """Histórico diário oficializado pela brapi; não é intraday nem tick."""
     import re
     symbol = str(symbol or "").strip().upper()
-    if not re.fullmatch(r"(WIN|WDO)[FGHJKMNQUVXZ]\\d{2}", symbol):
+    if not re.fullmatch(r"(WIN|WDO)[FGHJKMNQUVXZ]\d{2}", symbol):
         raise ValueError("Contrato inválido. Use WIN/WDO + mês + ano, ex.: WINZ26.")
     token = os.getenv("BRAPI_API_KEY", "").strip()
     headers = {"Authorization": f"Bearer {token}"} if token else {}
