@@ -710,6 +710,102 @@ async def b3_status():
     }
 
 
+
+@app.get("/api/b3/test/daily")
+async def test_daily_reference(symbol: str = "WINZ26", limit: int = 180):
+    """Executa a estratégia em histórico D1 atrasado/fim de dia, isolado dos sinais M1."""
+    from b3_sources import get_future_history
+    symbol = str(symbol or "").strip().upper()
+    try:
+        reference = await get_future_history(symbol, limit)
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail="Falha ao consultar histórico diário brapi: " + type(exc).__name__ + ". Confira contrato, conectividade e plano/chave da brapi.")
+
+    raw = reference["history"]
+    usable = []
+    previous_close = None
+    for item in raw:
+        try:
+            high, low, close = float(item["high"]), float(item["low"]), float(item["close"])
+            if not all(__import__("math").isfinite(v) for v in (high, low, close)) or high < low:
+                continue
+            # A API de futuros da brapi entrega open=null. Para testar o pipeline
+            # sem fingir que temos abertura real, usamos close anterior como proxy.
+            opened = float(item["open"]) if item.get("open") is not None else previous_close
+            if opened is None:
+                opened = close
+            if not low <= min(opened, close) <= max(opened, close) <= high:
+                continue
+            stamp = int(item.get("date") or 0)
+            if stamp <= 0:
+                continue
+            usable.append({
+                "ts_ms": stamp * 1000, "time": stamp,
+                "open": opened, "high": high, "low": low, "close": close,
+                "volume": float(item.get("volume") or item.get("trades") or 0),
+                "open_is_proxy": item.get("open") is None,
+                "settlement": item.get("settlement"),
+            })
+            previous_close = close
+        except (TypeError, ValueError, KeyError):
+            continue
+
+    if len(usable) < 50:
+        raise HTTPException(status_code=422, detail=f"Histórico diário insuficiente: {len(usable)} candles válidos; são necessários 50.")
+    analysis = analyze_candles(usable)
+    if not analysis.get("ready"):
+        return {"status": "insufficient_data", "symbol": symbol, "timeframe": "D1",
+                "source": reference["source"], "data_class": "END_OF_DAY",
+                "candles_count": len(usable), "analysis": analysis,
+                "test_only": True, "orders_enabled": False}
+
+    direction = str(analysis.get("direction", "NEUTRO")).upper()
+    entry = float(usable[-1]["close"])
+    ranges = [max(x["high"] - x["low"], abs(x["high"] - usable[i-1]["close"]), abs(x["low"] - usable[i-1]["close"]))
+              for i, x in enumerate(usable) if i > 0]
+    atr = sum(ranges[-14:]) / min(14, len(ranges)) if ranges else 0
+    signal = None
+    if direction in ("CALL", "PUT") and atr > 0:
+        side = "COMPRA" if direction == "CALL" else "VENDA"
+        risk = atr * 1.2
+        reward = atr * 2.0
+        stop = entry - risk if side == "COMPRA" else entry + risk
+        target = entry + reward if side == "COMPRA" else entry - reward
+        swing_high = max(x["high"] for x in usable[-80:])
+        swing_low = min(x["low"] for x in usable[-80:])
+        span = max(swing_high - swing_low, atr)
+        sign = 1 if side == "COMPRA" else -1
+        signal = {
+            "id": f"TEST-D1:{symbol}:{usable[-1]['time']}", "symbol": symbol,
+            "direction": side, "entry": round(entry, 2),
+            "stop_loss": round(stop, 2), "stop_win": round(target, 2),
+            "take_profit": round(target, 2),
+            "take_profit_2": round(entry + sign * reward * 1.5, 2),
+            "take_profit_3": round(entry + sign * reward * 2.0, 2),
+            "risk_points": round(risk, 2), "rr": 2.0,
+            "confidence": int(analysis.get("confidence", 0) or 0),
+            "timeframe": "D1", "status": "TESTE_HISTORICO",
+            "strategy": "PURPLE_SIGNAL_GITHUB_MAIN",
+            "source": "brapi.dev • histórico diário fim de dia",
+            "signal_candle_time": usable[-1]["time"],
+            "candle_history": usable[-80:],
+            "open_proxy_used": any(x["open_is_proxy"] for x in usable[-80:]),
+            "orders_enabled": False, "test_only": True,
+        }
+
+    return {
+        "status": "analysis_complete", "symbol": symbol, "timeframe": "D1",
+        "source": reference["source"], "data_class": "END_OF_DAY",
+        "retrieved_at": reference.get("requested_at"),
+        "candles_count": len(usable), "last_candle_date": datetime.fromtimestamp(usable[-1]["time"], timezone.utc).date().isoformat(),
+        "latest_close": usable[-1]["close"],
+        "open_proxy_used": any(x["open_is_proxy"] for x in usable[-80:]),
+        "open_proxy_note": "A brapi não entrega abertura no histórico de futuros; o teste usa fechamento anterior como proxy. Fluxo/força de candle são aproximados e não devem ser avaliados como dados reais intraday.",
+        "analysis": analysis, "signal": signal,
+        "test_only": True, "orders_enabled": False,
+        "note": "Teste histórico D1 isolado. Não alimenta o motor M1, não publica sinal operacional e não envia ordens."
+    }
+
 @app.get("/api/b3/signals")
 async def b3_recent_signals(limit: int = 50):
     limit = max(1, min(limit, 200))
