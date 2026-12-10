@@ -23,6 +23,115 @@ def iso_from_seconds(value):
         return None
 
 
+
+def load_processed(path):
+    try:
+        with open(path, "r", encoding="utf-8") as handle:
+            return set(str(x) for x in json.load(handle)[-2000:])
+    except (OSError, ValueError, TypeError):
+        return set()
+
+
+def save_processed(path, processed):
+    try:
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump(sorted(processed)[-2000:], handle)
+    except OSError as exc:
+        print("Aviso: falha ao salvar deduplicação:", exc)
+
+
+def poll_and_execute(mt5, base_url, processed, state_path):
+    if os.getenv("MT5_AUTO_TRADE", "false").strip().lower() not in ("1", "true", "yes", "on"):
+        return
+    raw_map = os.getenv("MT5_SYMBOL_MAP", "").strip()
+    raw_volume = os.getenv("MT5_ORDER_VOLUME", "").strip()
+    if not raw_map or not raw_volume:
+        print("AUTO TRADE bloqueado: configure MT5_SYMBOL_MAP e MT5_ORDER_VOLUME no Windows.")
+        return
+    try:
+        symbol_map, volume = json.loads(raw_map), float(raw_volume)
+    except (ValueError, TypeError):
+        print("AUTO TRADE bloqueado: mapeamento JSON ou lote inválido.")
+        return
+    if not isinstance(symbol_map, dict) or volume <= 0:
+        return
+    account, terminal = mt5.account_info(), mt5.terminal_info()
+    demo = getattr(mt5, "ACCOUNT_TRADE_MODE_DEMO", 0)
+    if account is None or terminal is None or not terminal.connected or int(account.trade_mode) != int(demo):
+        print("AUTO TRADE BLOQUEADO: terminal desconectado ou conta diferente de DEMO.")
+        return
+    if not terminal.trade_allowed or not getattr(account, "trade_allowed", True):
+        print("AUTO TRADE bloqueado: negociação desabilitada.")
+        return
+    req = urllib.request.Request(base_url.rstrip("/") + "/api/b3/signals?limit=20")
+    try:
+        with urllib.request.urlopen(req, timeout=10) as response:
+            signals_data = json.loads(response.read().decode("utf-8"))
+    except Exception as exc:
+        print("Falha ao consultar sinais:", type(exc).__name__)
+        return
+    for signal in reversed(signals_data.get("items") or []):
+        sid = str(signal.get("id") or "")
+        if not sid or sid in processed:
+            continue
+        if signal.get("test_only") or signal.get("timeframe") != "M1" or signal.get("status") != "PAPER_SIGNAL":
+            continue
+        try:
+            stamp = float(signal.get("signal_candle_time") or 0)
+            if stamp > 10_000_000_000:
+                stamp /= 1000
+            if stamp <= 0 or time.time() - stamp > float(os.getenv("MT5_MAX_SIGNAL_AGE_SEC", "90")):
+                continue
+            src = str(signal.get("symbol") or "").upper()
+            symbol = str(symbol_map.get(src) or "").strip()
+            side = str(signal.get("direction") or "").upper()
+            sl = float(signal["stop_loss"])
+            tp = float(signal.get("take_profit") or signal["stop_win"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if not symbol or side not in ("COMPRA", "VENDA"):
+            continue
+        info = mt5.symbol_info(symbol)
+        if info is None or not mt5.symbol_select(symbol, True):
+            print("Sinal", sid, ": ativo MT5 não encontrado:", symbol)
+            continue
+        tick = mt5.symbol_info_tick(symbol)
+        if tick is None or not tick.bid or not tick.ask:
+            continue
+        if info.trade_mode != getattr(mt5, "SYMBOL_TRADE_MODE_FULL", 4):
+            continue
+        step = float(info.volume_step or 0.01)
+        if volume < float(info.volume_min) or volume > float(info.volume_max) or abs(round(volume / step) * step - volume) > 1e-8:
+            print("Sinal", sid, ": lote não respeita as regras do ativo.")
+            continue
+        buy = side == "COMPRA"
+        price = float(tick.ask if buy else tick.bid)
+        sl, tp = round(sl, int(info.digits)), round(tp, int(info.digits))
+        if (buy and not sl < price < tp) or (not buy and not tp < price < sl):
+            print("Sinal", sid, ": níveis SL/TP incompatíveis; ordem recusada.")
+            continue
+        fillings = [getattr(mt5, "ORDER_FILLING_IOC", 1), getattr(mt5, "ORDER_FILLING_FOK", 0), getattr(mt5, "ORDER_FILLING_RETURN", 2)]
+        result = None
+        for fill in fillings:
+            order = {"action": mt5.TRADE_ACTION_DEAL, "symbol": symbol, "volume": volume,
+                     "type": mt5.ORDER_TYPE_BUY if buy else mt5.ORDER_TYPE_SELL, "price": price,
+                     "sl": sl, "tp": tp, "deviation": int(os.getenv("MT5_DEVIATION", "20")),
+                     "magic": int(os.getenv("MT5_MAGIC", "6121026")), "comment": ("Robo " + sid)[:31],
+                     "type_time": mt5.ORDER_TIME_GTC, "type_filling": fill}
+            result = mt5.order_send(order)
+            if result is not None and result.retcode == mt5.TRADE_RETCODE_DONE:
+                break
+            if result is not None and result.retcode != getattr(mt5, "TRADE_RETCODE_INVALID_FILL", 10030):
+                break
+        if result is not None and result.retcode == mt5.TRADE_RETCODE_DONE:
+            processed.add(sid)
+            save_processed(state_path, processed)
+            print("ORDEM DEMO EXECUTADA:", side, symbol, "lote", volume, "ticket", result.order)
+        else:
+            print("Ordem não executada:", sid, getattr(result, "comment", mt5.last_error()))
+
+
+
 def main():
     parser = argparse.ArgumentParser(description="ActivTrades MT5 -> Robo (somente leitura)")
     parser.add_argument("--url", default=os.getenv("ROBO_URL", "https://robo-u8kz.onrender.com"))
@@ -31,6 +140,7 @@ def main():
     parser.add_argument("--symbols", default=os.getenv("MT5_SYMBOLS", ""),
                         help="Opcional: lista separada por vírgula; vazio = instrumentos disponíveis no MT5")
     parser.add_argument("--terminal", default=os.getenv("MT5_TERMINAL_PATH", ""))
+    parser.add_argument("--state-file", default=os.getenv("MT5_STATE_FILE", "mt5_processed_signals.json"))
     args = parser.parse_args()
 
     api_key = os.getenv("MT5_INGEST_KEY", "").strip()
@@ -74,7 +184,8 @@ def main():
             return 4
 
         print(f"Conectado ao MT5. Instrumentos monitorados: {len(symbols)}.")
-        print("Ponte somente leitura ativa. Ctrl+C para encerrar.")
+        print("Ponte MT5 conectada. Auto trade exige opt-in DEMO, símbolo mapeado e lote configurado. Ctrl+C para encerrar.")
+        processed = load_processed(args.state_file)
         book_types = {
             getattr(mt5, "BOOK_TYPE_BUY", 1): "BID",
             getattr(mt5, "BOOK_TYPE_SELL", 2): "ASK",
@@ -153,7 +264,10 @@ def main():
                     "company": str(account.company or ""),
                     "server": str(account.server or ""),
                     "currency": str(account.currency or ""),
-                    "read_only": True,
+                    "account_trade_mode": int(account.trade_mode),
+                    "account_is_demo": int(account.trade_mode) == int(getattr(mt5, "ACCOUNT_TRADE_MODE_DEMO", 0)),
+                    "auto_trade_configured": os.getenv("MT5_AUTO_TRADE", "false").strip().lower() in ("1", "true", "yes", "on"),
+                    "read_only": not (os.getenv("MT5_AUTO_TRADE", "false").strip().lower() in ("1", "true", "yes", "on")),
                 },
                 "symbols": items,
             }
@@ -176,6 +290,7 @@ def main():
                     time.sleep(5)
             except Exception as exc:
                 print("Falha ao enviar snapshot:", type(exc).__name__, str(exc)[:200])
+            poll_and_execute(mt5, args.url, processed, args.state_file)
             time.sleep(args.interval)
     except KeyboardInterrupt:
         print("\nEncerrando ponte MT5...")
