@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#07111b">
-<title>BTC SIGNAL | Radar de Sinais</title>
+<title>PURPLE SIGNAL | Radar WINZ26</title>
 <style>
 :root{color-scheme:dark;--bg:#07111b;--panel:#0d1b28;--panel2:#102334;--line:#1d3b50;--cyan:#31d7e8;--green:#4ce0a1;--red:#ff6b78;--amber:#ffc56b;--text:#e8f2f8;--muted:#8fa9b9}
 *{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 12% 0%,#12354a 0,transparent 38%),var(--bg);color:var(--text);font:14px/1.5 Inter,system-ui,Segoe UI,Arial,sans-serif}
@@ -165,9 +165,9 @@ footer{color:#777f9e}
 </style>
 </head>
 <body>
-<header><div class="brand"><div class="logo">₿</div><div>BTC SIGNAL<small>RADAR DE SINAIS • BITCOIN</small></div></div><div class="top"><span class="pill"><i class="dot" id="apiDot"></i><span id="apiState">CONECTANDO</span></span></div></header>
+<header><div class="brand"><div class="logo">P</div><div>PURPLE SIGNAL<small>RADAR DE SINAIS • WINZ26</small></div></div><div class="top"><span class="pill"><i class="dot" id="apiDot"></i><span id="apiState">CONECTANDO</span></span></div></header>
 <main>
-<div class="hero"><div><div class="eyebrow">BITCOIN • INTELIGÊNCIA DE MERCADO</div><h1>Radar de sinais BTC</h1><p>Análise contínua do Bitcoin com estratégia Purple Signal. Somente sinais informativos; sem envio de ordens.</p></div><div class="actions"><button id="refresh">Atualizar dados</button></div></div>
+<div class="hero"><div><div class="eyebrow">MINI ÍNDICE • B3 • WINZ26</div><h1>Radar de sinais WINZ26</h1><p>Entradas de compra e venda pela estratégia Purple Signal, com entrada, stop win e stop loss em gráfico de candles. Somente sinais informativos; sem envio de ordens.</p></div><div class="actions"><button id="refresh">Atualizar dados</button></div></div>
 <div class="grid">
 <section class="card s12 b3-only"><h2>Pulso do mercado • Monitoramento ao vivo</h2><div class="stats"><div class="stat"><b id="mode">—</b><span>MODO DE OPERAÇÃO</span></div><div class="stat"><b id="tickCount">0</b><span>TICKS RECEBIDOS</span></div><div class="stat"><b id="signalCount">0</b><span>SINAIS GERADOS</span></div><div class="stat"><b id="latency">—</b><span>LATÊNCIA DO FEED</span></div></div><div id="feedNotice" class="notice">Consultando estado do feed B3…</div></section>
 
@@ -264,7 +264,7 @@ footer{color:#777f9e}
 <section class="card s12"><h2>Gráficos individuais • Bitcoin</h2><div id="btcSignalCharts" class="signal-chart-grid"><div class="empty">Aguardando sinais BTC.</div></div></section>
 <section class="card s12"><h2>Sinais Bitcoin — estratégia consolidada</h2><div class="tablewrap"><table><thead><tr><th>HORÁRIO</th><th>DIREÇÃO</th><th>ENTRADA</th><th>STOP LOSS</th><th>ALVO 1</th><th>ALVO 2</th><th>CONFIANÇA</th><th>TEMPO DO SINAL (PAPER)</th><th>AGRESSOR</th></tr></thead><tbody id="btcSignals"><tr><td colspan="9" class="empty">Aguardando análise BTC.</td></tr></tbody></table></div></section>
 <section class="card s12 b3-only"><h2>Gráficos individuais • WIN / WDO</h2><div id="b3SignalCharts" class="signal-chart-grid"><div class="empty">Aguardando sinais B3.</div></div></section>
-<section class="card s12 b3-only"><h2>Sinais B3 recentes</h2><div class="tablewrap"><table><thead><tr><th>HORÁRIO DO FEED</th><th>CONTRATO</th><th>DIREÇÃO</th><th>ENTRADA</th><th>STOP</th><th>ALVO</th><th>RISCO (PTS)</th><th>RELAÇÃO R/R</th><th>ORIGEM</th></tr></thead><tbody id="signals"><tr><td colspan="9" class="empty">Nenhum sinal recebido.</td></tr></tbody></table></div></section>
+<section class="card s12 b3-only"><h2>Sinais B3 recentes</h2><div class="tablewrap"><table><thead><tr><th>HORÁRIO DO FEED</th><th>CONTRATO</th><th>DIREÇÃO</th><th>ENTRADA</th><th>STOP</th><th>STOP WIN</th><th>RISCO (PTS)</th><th>RELAÇÃO R/R</th><th>ORIGEM</th></tr></thead><tbody id="signals"><tr><td colspan="9" class="empty">Nenhum sinal recebido.</td></tr></tbody></table></div></section>
 <section class="card s12 b3-only" id="strategyPanel">
 <h2>Leitura da estratégia • Contexto + gatilho</h2>
 <p class="small muted">Painel explicativo inspirado na leitura técnica do Purple Signal. Mostra os fatores realmente usados no último sinal; fluxo é estimado por OHLCV quando não há agressão real, e confiança é confluência heurística — não probabilidade.</p>
@@ -429,9 +429,9 @@ function renderSignalCandleChart(canvas, signal) {
   const all=(signal.candle_history||[]).filter(c=>Number.isFinite(Number(c.open))&&Number.isFinite(Number(c.high))&&Number.isFinite(Number(c.low))&&Number.isFinite(Number(c.close)));
   if(!all.length){ctx.fillStyle='#9da4c2';ctx.font='12px system-ui';ctx.fillText('Histórico de candles indisponível para este sinal.',12,24);return;}
   const entry=Number(signal.entry), levels=[
-    ['TAKE PROFIT 1',Number(signal.take_profit),'#52e0b0'],
-    ['TAKE PROFIT 2',Number(signal.take_profit_2),'#58d9ed'],
-    ['TAKE PROFIT 3',Number(signal.take_profit_3),'#a995ff'],
+    ['STOP WIN / TP1',Number(signal.stop_win ?? signal.take_profit),'#52e0b0'],
+    ['ALVO 2',Number(signal.take_profit_2),'#58d9ed'],
+    ['ALVO 3',Number(signal.take_profit_3),'#a995ff'],
     ['ENTRADA',entry,'#f1f0ff'],['TAKE LOSS',Number(signal.stop_loss),'#ff718c']
   ].filter(x=>Number.isFinite(x[1]));
   const vals=all.flatMap(c=>[Number(c.high),Number(c.low)]).concat(levels.map(x=>x[1]));
@@ -454,7 +454,7 @@ function renderSignalCandleChart(canvas, signal) {
 function renderSignalChartCards(targetId, items, market) {
   const root=$(targetId);
   if(!items.length){root.innerHTML='<div class="empty">Nenhum sinal '+market+' recebido.</div>';return;}
-  root.innerHTML=items.slice(0,12).map((s,i)=>{const votes=s.exchange_votes||{},voteText=votes.total?('Confirmação: '+(votes.buy||0)+' compra / '+(votes.sell||0)+' venda em '+votes.total+' corretoras · '+fmt(s.exchange_agreement_pct,0)+'% de concordância'):'Fonte: '+esc(s.source||s.strategy||'mercado');const sources=Object.keys(s.exchange_confirmations||{}).filter(k=>s.exchange_confirmations[k]?.ready).map(k=>k.toUpperCase()).join(' · ');return '<article class="signal-chart-card"><div class="signal-chart-head"><b>'+esc(s.symbol||market)+' • '+esc(s.direction)+'</b><span class="'+(s.direction==='COMPRA'?'buy':'sell')+'">'+esc(s.timestamp?new Date(s.timestamp).toLocaleString('pt-BR'):s.exchange_ts?new Date(s.exchange_ts).toLocaleString('pt-BR'):'SINAL')+'</span></div><div class="ref-meta">'+esc(voteText)+(sources?' · '+esc(sources):'')+'</div><canvas class="signal-chart" data-chart-market="'+market+'" data-chart-index="'+i+'"></canvas><div class="ref-meta">Marcador amarelo = candle do sinal · linhas = entrada, stop e alvos Fibonacci.</div><div class="signal-levels"><span>Entrada <b>'+fmt(s.entry,2)+'</b></span><span>Stop <b>'+fmt(s.stop_loss,2)+'</b></span><span>TP1 <b>'+fmt(s.take_profit,2)+'</b></span><span>TP2 <b>'+fmt(s.take_profit_2,2)+'</b></span><span>TP3 <b>'+fmt(s.take_profit_3,2)+'</b></span></div></article>';}).join('');
+  root.innerHTML=items.slice(0,12).map((s,i)=>{const votes=s.exchange_votes||{},voteText=votes.total?('Confirmação: '+(votes.buy||0)+' compra / '+(votes.sell||0)+' venda em '+votes.total+' corretoras · '+fmt(s.exchange_agreement_pct,0)+'% de concordância'):'Fonte: '+esc(s.source||s.strategy||'mercado');const sources=Object.keys(s.exchange_confirmations||{}).filter(k=>s.exchange_confirmations[k]?.ready).map(k=>k.toUpperCase()).join(' · ');return '<article class="signal-chart-card"><div class="signal-chart-head"><b>'+esc(s.symbol||market)+' • '+esc(s.direction)+'</b><span class="'+(s.direction==='COMPRA'?'buy':'sell')+'">'+esc(s.timestamp?new Date(s.timestamp).toLocaleString('pt-BR'):s.exchange_ts?new Date(s.exchange_ts).toLocaleString('pt-BR'):'SINAL')+'</span></div><div class="ref-meta">'+esc(voteText)+(sources?' · '+esc(sources):'')+'</div><canvas class="signal-chart" data-chart-market="'+market+'" data-chart-index="'+i+'"></canvas><div class="ref-meta">Marcador amarelo = candle do sinal · linhas = entrada, stop e alvos Fibonacci.</div><div class="signal-levels"><span>Entrada <b>'+fmt(s.entry,2)+'</b></span><span>Stop <b>'+fmt(s.stop_loss,2)+'</b></span><span>Stop win <b>'+fmt(s.stop_win ?? s.take_profit,2)+'</b></span><span>TP2 <b>'+fmt(s.take_profit_2,2)+'</b></span><span>TP3 <b>'+fmt(s.take_profit_3,2)+'</b></span></div></article>';}).join('');
   root.querySelectorAll('canvas.signal-chart').forEach((canvas,i)=>renderSignalCandleChart(canvas,items[i]));
 }
 async function loadSignals() {
