@@ -475,18 +475,33 @@ async def collect_once():
     trades_source = trade_sets[0][0] if trade_sets else None
     aggressors = trade_sets[0][1] if trade_sets else {}
     if trade_sets:
-        buy_total = sum(float(item.get("aggressor_buy_btc", 0)) for _, item in trade_sets)
-        sell_total = sum(float(item.get("aggressor_sell_btc", 0)) for _, item in trade_sets)
-        total = buy_total + sell_total
-        delta = buy_total - sell_total
+        # Não somar volumes brutos de exchanges com janelas e quantidades diferentes.
+        # A confirmação cruzada usa a média do desequilíbrio normalizado por exchange.
+        ratios = []
+        summaries = []
+        for src, item in trade_sets:
+            buy = float(item.get("aggressor_buy_btc", 0))
+            sell = float(item.get("aggressor_sell_btc", 0))
+            total = buy + sell
+            ratio = (buy - sell) / total if total else 0.0
+            ratios.append(ratio)
+            summaries.append({
+                "source": src.upper(), "buy_volume_btc": round(buy, 6),
+                "sell_volume_btc": round(sell, 6),
+                "buy_share_pct": round(100 * buy / total, 2) if total else 50,
+                "normalized_delta": round(ratio, 6),
+            })
+        cross_delta = sum(ratios) / len(ratios)
         aggressors.update({
             "sources": [src.upper() for src, _ in trade_sets],
-            "aggressor_buy_btc": round(buy_total, 6),
-            "aggressor_sell_btc": round(sell_total, 6),
-            "delta_btc": round(delta, 6),
-            "buy_share_pct": round(100 * buy_total / total, 2) if total else 50,
-            "sell_share_pct": round(100 * sell_total / total, 2) if total else 50,
-            "dominant_aggressor": "COMPRADOR" if delta > 0 else "VENDEDOR" if delta < 0 else "EQUILIBRADO",
+            "source_summaries": summaries,
+            "cross_exchange_delta_ratio": round(cross_delta, 6),
+            "cross_exchange_buy_share_pct": round(50 * (1 + cross_delta), 2),
+            "cross_exchange_sell_share_pct": round(50 * (1 - cross_delta), 2),
+            "cross_exchange_dominant_aggressor": (
+                "COMPRADOR" if cross_delta > 0.02 else
+                "VENDEDOR" if cross_delta < -0.02 else "EQUILIBRADO"
+            ),
         })
 
     analysis = analyze_candles(rows)
@@ -494,7 +509,7 @@ async def collect_once():
     direction = str(analysis.get("direction", "NEUTRO")).upper()
     candle_id = int(rows[-1]["open_time"])
     imbalance = book.get("imbalance")
-    flow_delta = aggressors.get("delta_btc")
+    flow_delta = aggressors.get("cross_exchange_delta_ratio", aggressors.get("delta_btc"))
     book_opposes = imbalance is not None and (
         (direction == "CALL" and imbalance < -0.12) or
         (direction == "PUT" and imbalance > 0.12))
