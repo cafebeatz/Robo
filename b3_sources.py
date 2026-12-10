@@ -161,3 +161,30 @@ async def run_collector():
         except Exception as exc:
             state.update({"status": "error", "error": type(exc).__name__ + ": " + str(exc)[:180]})
         await asyncio.sleep(1800)
+
+
+async def get_future_history(symbol: str, limit: int = 180):
+    """Histórico diário oficializado pela brapi; não é intraday nem tick."""
+    import re
+    symbol = str(symbol or "").strip().upper()
+    if not re.fullmatch(r"(WIN|WDO)[FGHJKMNQUVXZ]\\d{2}", symbol):
+        raise ValueError("Contrato inválido. Use WIN/WDO + mês + ano, ex.: WINZ26.")
+    token = os.getenv("BRAPI_API_KEY", "").strip()
+    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    url = "https://brapi.dev/api/v2/futures/historical?symbol=" + quote(symbol) + "&sortOrder=asc"
+    payload = await _get(url, headers)
+    future = payload.get("future") or {}
+    history = future.get("history") or []
+    if not history:
+        raise ValueError("A brapi não retornou histórico para " + symbol + ". Verifique o contrato e o plano da API.")
+    return {
+        "symbol": future.get("symbol") or symbol,
+        "asset_description": future.get("assetDescription"),
+        "expiration_date": future.get("expirationDate"),
+        "history": history[-max(50, min(int(limit), 365)):],
+        "requested_at": payload.get("requestedAt"),
+        "source": "brapi.dev /api/v2/futures/historical",
+        "data_class": "END_OF_DAY",
+        "native_open_available": all(x.get("open") is not None for x in history[-max(50, min(int(limit), 365)):]),
+        "note": "Histórico diário de fim de dia. A documentação informa open=null; o teste usa fechamento anterior como proxy explícito de abertura, nunca como candle intraday real."
+    }
