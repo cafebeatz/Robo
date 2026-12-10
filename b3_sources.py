@@ -85,12 +85,40 @@ async def _hgbrasil():
     if not token:
         return {"status": "not_configured", "role": "delayed_reference_only",
                 "note": "Configure HGBRASIL_API_KEY para habilitar referências."}
-    url = "https://api.hgbrasil.com/v2/finance/quotes?tickers=B3:IBOV&key=" + quote(token)
+
+    # O endpoint Finance documentado retorna os índices em results.stocks.
+    # Ele atualiza em intervalos de 15–45 min e não fornece ticks/candles M1 de WIN.
+    url = "https://api.hgbrasil.com/finance?key=" + quote(token)
     data = await _get(url)
-    return {"status": "live", "role": "delayed_reference_only", "data": data,
-            "retrieved_at": datetime.now(timezone.utc).isoformat(),
-            "can_generate_m1_signals": False,
-            "note": "Referência de índice/ações; atraso documentado. Não é feed intraday WIN/WDO."}
+    valid_key = data.get("valid_key") is True
+    results = data.get("results") if isinstance(data, dict) else None
+    stocks = results.get("stocks", {}) if isinstance(results, dict) else {}
+    ibovespa = stocks.get("IBOVESPA") if isinstance(stocks, dict) else None
+
+    if not valid_key:
+        return {"status": "invalid_key", "role": "delayed_reference_only",
+                "valid_key": False, "can_generate_m1_signals": False,
+                "note": "A HG Brasil não confirmou a chave. Confira a chave e as permissões no Console."}
+    if not isinstance(ibovespa, dict):
+        return {"status": "no_market_data", "role": "delayed_reference_only",
+                "valid_key": True, "can_generate_m1_signals": False,
+                "note": "Chave aceita, mas a resposta não trouxe o índice IBOVESPA."}
+
+    return {
+        "status": "connected",
+        "role": "delayed_market_context_only",
+        "valid_key": True,
+        "asset": "IBOVESPA",
+        "quote": {
+            "name": ibovespa.get("name"),
+            "points": ibovespa.get("points"),
+            "variation": ibovespa.get("variation"),
+        },
+        "retrieved_at": datetime.now(timezone.utc).isoformat(),
+        "provider_cache": data.get("from_cache"),
+        "can_generate_m1_signals": False,
+        "note": "HG Brasil conectada: IBOVESPA como contexto atrasado (atualização documentada de 15–45 min). Não fornece WINZ26 intraday nem alimenta sinais M1.",
+    }
 
 
 async def collect_once():
@@ -99,8 +127,9 @@ async def collect_once():
     feeds = {}
     for name, result in zip(names, jobs):
         if isinstance(result, Exception):
+            # Não propagar mensagens HTTP: podem conter URLs com credenciais.
             feeds[name] = {"status": "error", "role": "reference_only",
-                            "error": type(result).__name__ + ": " + str(result)[:180]}
+                            "error": type(result).__name__}
         else:
             feeds[name] = result
     configured = any(x.get("status") in ("live", "empty") for x in feeds.values())
