@@ -310,7 +310,7 @@ def _evaluate_closed_candle(symbol: str, closed_candle: dict) -> Optional[dict]:
         return None
 
     # strategy.py aceita list[dict] e exige candles OHLCV fechados.
-    analysis = analyze_candles(completed, config=b3_config)
+    analysis = analyze_candles(completed)
     if not analysis.get("ready"):
         return None
     raw_direction = str(analysis.get("direction", "NEUTRO")).upper()
