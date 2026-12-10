@@ -114,7 +114,20 @@ input:disabled{opacity:.45;cursor:not-allowed}
  <div id="b3RefNotice" class="notice warn">Buscando referências públicas; nenhum preço será estimado.</div>
  <div id="b3RefCards" class="ref-grid"><div class="empty">Aguardando resposta dos provedores.</div></div>
 </section>
-<section class="card s12" id="btcPanel"><h2>Bitcoin • BTCUSDT | Estratégia Purple Signal</h2>
+
+<section class="card s12" id="mt5Panel" style="border-color:var(--line-gold)">
+ <h2>ActivTrades • MetaTrader 5 • Cotações, book e mercados</h2>
+ <div class="stats" style="grid-template-columns:repeat(4,minmax(0,1fr))">
+  <div class="stat"><b id="mt5State">AGUARDANDO</b><span>ESTADO DA PONTE WINDOWS</span></div>
+  <div class="stat"><b id="mt5SymbolCount">—</b><span>INSTRUMENTOS RECEBIDOS</span></div>
+  <div class="stat"><b id="mt5Age">—</b><span>IDADE DO SNAPSHOT</span></div>
+  <div class="stat"><b id="mt5Server">—</b><span>SERVIDOR MT5</span></div>
+ </div>
+ <div id="mt5Notice" class="notice warn">Aguardando o MetaTrader 5 da ActivTrades transmitir os dados pelo computador Windows.</div>
+ <div id="mt5Symbols" class="ref-grid"><div class="empty">Aguardando instrumentos, cotações e profundidade.</div></div>
+ <p class="small muted">Os preços e candles são do instrumento disponibilizado pela ActivTrades no MT5. A profundidade, quando existir, é o DOM do servidor da corretora — não representa automaticamente o book consolidado oficial da B3 ou de uma exchange. CFDs de índice/cripto permanecem identificados como instrumentos da corretora e não são misturados com WIN/WDO ou com os books spot das exchanges.</p>
+</section>
+\n<section class="card s12" id="btcPanel"><h2>Bitcoin • BTCUSDT | Estratégia Purple Signal</h2>
 <div class="stats">
 <div class="stat"><b id="btcPrice">—</b><span>PREÇO BINANCE (USD)</span></div>
 <div class="stat"><b id="btcBook">—</b><span>DESEQUILÍBRIO DO LIVRO</span></div>
@@ -217,8 +230,7 @@ function renderSymbols(items) {
   $('symbols').innerHTML = entries.map(([symbol, item]) =>
     '<div class="feedline"><b>' + esc(symbol) + '</b><span>R$ ' + fmt(item.price) +
     '</span><span class="' + (item.fresh ? 'ok' : 'bad') + '">' +
-    (item.fresh ? 'ATUALIZADO' : 'DADO ANTIGO') + '</span><span class="muted">' +
-    Math.round(item.age_ms || 0) + ' ms</span></div>'
+    (item.fresh ? 'ATUALIZADO' : 'DADO ANTIGO') + '</span><span class="muted">' +    Math.round(item.age_ms || 0) + ' ms</span></div>'
   ).join('');
 }
 function strategyTile(label, detail, tone="neutral") {
@@ -437,8 +449,7 @@ async function loadBtc() {
   $('btcFlowWindow').textContent=flow.window_seconds!=null?fmt(flow.window_seconds,1)+' s':'—';
   $('btcTradeAge').textContent=flow.last_trade_age_ms!=null?fmt(flow.last_trade_age_ms,0)+' ms':'—';
   const bids=book.bids||[],asks=book.asks||[],count=Math.max(bids.length,asks.length);
-  $('btcBookRows').innerHTML=count?Array.from({length:count},(_,i)=>'<tr><td class="buy">'+(bids[i]?fmt(bids[i][0],2):'—')+'</td><td>'+(bids[i]?fmt(bids[i][1],5):'—')+'</td><td class="sell">'+(asks[i]?fmt(asks[i][0],2):'—')+'</td><td>'+(asks[i]?fmt(asks[i][1],5):'—')+'</td></tr>').join(''):'<tr><td colspan="4" class="empty">Livro indisponível nesta atualização.</td></tr>';
-  const whale=data.large_orders||{}, activeWhales=whale.active||[], whaleEvents=whale.events||[];
+  $('btcBookRows').innerHTML=count?Array.from({length:count},(_,i)=>'<tr><td class="buy">'+(bids[i]?fmt(bids[i][0],2):'—')+'</td><td>'+(bids[i]?fmt(bids[i][1],5):'—')+'</td><td class="sell">'+(asks[i]?fmt(asks[i][0],2):'—')+'</td><td>'+(asks[i]?fmt(asks[i][1],5):'—')+'</td></tr>').join(''):'<tr><td colspan="4" class="empty">Livro indisponível nesta atualização.</td></tr>';  const whale=data.large_orders||{}, activeWhales=whale.active||[], whaleEvents=whale.events||[];
   $('btcWhaleCount').textContent=whale.active_count??activeWhales.length;
   $('btcWhaleEvents').textContent=whale.events_count??whaleEvents.length;
   $('btcWhaleSource').textContent=whale.source||'—';
@@ -461,7 +472,31 @@ async function loadBtc() {
   $('btcSignals').innerHTML=items.length?items.map(s=>'<tr><td>'+esc(s.timestamp?new Date(s.timestamp).toLocaleString('pt-BR'):'—')+'</td><td class="'+(s.direction==='COMPRA'?'buy':'sell')+'">'+esc(s.direction)+'</td><td>'+fmt(s.entry,2)+'</td><td>'+fmt(s.stop_loss,2)+'</td><td>'+fmt(s.take_profit,2)+'</td><td>'+fmt(s.take_profit_2,2)+'</td><td>'+esc(s.confidence??'—')+'%</td><td>'+esc(s.time_in_trade_label||'—')+'</td><td>'+esc(s.aggressor||'—')+'</td></tr>').join(''):'<tr><td colspan="9" class="empty">Nenhum sinal consolidado confirmado.</td></tr>';
 }
 
-async function refresh() {
+
+async function loadMT5(){
+  const response=await fetch(endpoint('/api/mt5/status'),{cache:'no-store'});
+  if(!response.ok) throw new Error('MT5 HTTP '+response.status);
+  const data=await response.json();
+  const live=data.status==='live';
+  $('mt5State').textContent=String(data.status||'—').toUpperCase();
+  $('mt5SymbolCount').textContent=Number(data.symbols_count||0).toLocaleString('pt-BR');
+  $('mt5Age').textContent=data.age_ms==null?'—':Math.round(data.age_ms/1000)+' s';
+  $('mt5Server').textContent=data.terminal?.server||'—';
+  $('mt5Notice').textContent=live
+    ? 'Ponte MT5 ativa • '+(data.terminal?.company||'ActivTrades')+' • somente leitura • '+(data.terminal?.currency||'')
+    : (data.status==='stale'?'Último snapshot antigo. Verifique se o script mt5_bridge.py continua rodando no Windows.':'Abra o terminal MT5 e execute mt5_bridge.py no Windows.');
+  $('mt5Notice').className='notice '+(live?'ok':'warn');
+  const symbols=data.symbols||[];
+  if(!symbols.length){$('mt5Symbols').innerHTML='<div class="empty">Nenhum instrumento recebido ainda.</div>';return;}
+  $('mt5Symbols').innerHTML=symbols.slice(0,120).map(item=>{
+    const book=item.book||[],bids=book.filter(x=>String(x.type).startsWith('BID')).slice(0,5),asks=book.filter(x=>String(x.type).startsWith('ASK')).slice(0,5);
+    const bookRows=Math.max(bids.length,asks.length);
+    const dom=bookRows?'<div class="tablewrap" style="margin-top:8px"><table style="min-width:280px"><thead><tr><th>BID</th><th>QTD</th><th>ASK</th><th>QTD</th></tr></thead><tbody>'+Array.from({length:bookRows},(_,i)=>'<tr><td class="buy">'+(bids[i]?fmt(bids[i].price,5):'—')+'</td><td>'+(bids[i]?fmt(bids[i].volume,3):'—')+'</td><td class="sell">'+(asks[i]?fmt(asks[i].price,5):'—')+'</td><td>'+(asks[i]?fmt(asks[i].volume,3):'—')+'</td></tr>').join('')+'</tbody></table></div>':'<div class="ref-meta">Profundidade não disponibilizada para este instrumento.</div>';
+    const age=item.quote_age_ms==null?'—':Math.round(item.quote_age_ms/1000)+' s';
+    return '<article class="ref-card"><b>'+esc(item.symbol)+'</b><div class="ref-meta">'+esc(item.description||item.path||'Instrumento MT5')+'</div><div class="ref-price">'+(item.last!=null?fmt(item.last,5):'Último não fornecido')+'</div><div class="ref-meta">Bid '+fmt(item.bid,5)+' • Ask '+fmt(item.ask,5)+'</div><div class="ref-meta">Volume '+fmt(item.volume,2)+' • Cotação há '+age+'</div><div class="ref-meta">Candles M1 recebidos: '+((item.rates_m1||[]).length)+'</div><div class="ref-meta"><b>DOM da corretora</b></div>'+dom+'</article>';
+  }).join('');
+}
+\nasync function refresh() {
   try {
     await loadStatus();
     await loadSignals();
@@ -482,6 +517,13 @@ async function refresh() {
     $('b3RefStatus').textContent = 'ERRO';
     $('b3RefNotice').textContent = 'Não foi possível consultar as referências: ' + error.message;
     $('b3RefNotice').className = 'notice warn';
+  }
+  try {
+    await loadMT5();
+  } catch (error) {
+    $('mt5State').textContent='ERRO';
+    $('mt5Notice').textContent='Não foi possível consultar MT5: '+error.message;
+    $('mt5Notice').className='notice warn';
   }
 }
 function connectStream() {
