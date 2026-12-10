@@ -429,28 +429,38 @@ async def collect_once():
     ]
     micro_results = await asyncio.gather(*micro_tasks, return_exceptions=True)
     books, trade_sets = [], []
+    micro_status = {}
     book_raw = trades_raw = RuntimeError("Nenhuma exchange forneceu microestrutura")
     for idx, source in enumerate(preference):
         raw_book, raw_trades = micro_results[idx * 2], micro_results[idx * 2 + 1]
+        book_ok = trade_ok = False
         if not isinstance(raw_book, Exception):
             try:
                 parsed_book = _parse_book(source, raw_book)
                 books.append((source, parsed_book))
-                book_raw = raw_book
+                book_ok = True
             except Exception as exc:
-                book_raw = exc
+                micro_status.setdefault(source, {})["order_book_error"] = _status(exc)
         else:
-            book_raw = raw_book
+            micro_status.setdefault(source, {})["order_book_error"] = _status(raw_book)
         if not isinstance(raw_trades, Exception):
             try:
                 parsed_trades = _parse_trades(source, raw_trades)
                 trade_sets.append((source, parsed_trades))
-                trades_raw = raw_trades
+                trade_ok = True
             except Exception as exc:
-                trades_raw = exc
+                micro_status.setdefault(source, {})["trades_error"] = _status(exc)
         else:
-            trades_raw = raw_trades
+            micro_status.setdefault(source, {})["trades_error"] = _status(raw_trades)
+        micro_status.setdefault(source, {}).update({
+            "order_book": "live" if book_ok else "unavailable",
+            "executed_trades": "live" if trade_ok else "unavailable",
+        })
 
+    if books:
+        book_raw = books[0][1]
+    if trade_sets:
+        trades_raw = trade_sets[0][1]
     book_source = books[0][0] if books else None
     book = books[0][1] if books else {}
     if books:
@@ -538,6 +548,7 @@ async def collect_once():
         "order_book": _status(book_raw),
         "order_book_sources": [src.upper() for src, _ in books],
         "executed_trades_sources": [src.upper() for src, _ in trade_sets],
+        "microstructure_by_exchange": micro_status,
         "order_book_source": book_source.upper() if book_source else None,
         "executed_trades": _status(trades_raw),
         "executed_trades_source": trades_source.upper() if trades_source else None
