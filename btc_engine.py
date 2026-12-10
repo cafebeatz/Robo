@@ -154,7 +154,7 @@ def _parse_book(source, raw):
     ask_qty = sum(x[1] for x in ask_levels)
     total = bid_qty + ask_qty
     return {
-        "bids": bid_levels[:20], "asks": ask_levels[:20],
+        "bids": bid_levels[:30], "asks": ask_levels[:30],
         "_depth_bids": bid_levels, "_depth_asks": ask_levels,
         "bid_volume_btc": bid_qty, "ask_volume_btc": ask_qty,
         "imbalance": (bid_qty - ask_qty) / total if total else 0.0,
