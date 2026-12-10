@@ -157,9 +157,29 @@ def main():
         print("Instale a biblioteca: py -m pip install MetaTrader5")
         return 2
 
-    initialized = mt5.initialize(path=args.terminal) if args.terminal else mt5.initialize()
+    # Credenciais ficam somente no Windows local; nunca devem ser cadastradas no Render.
+    login_raw = os.getenv("MT5_LOGIN", "").strip()
+    password = os.getenv("MT5_PASSWORD", "")
+    server = os.getenv("MT5_SERVER", "").strip()
+    supplied = bool(login_raw or password or server)
+    if supplied and not (login_raw and password and server):
+        print("ERRO: para login automático defina MT5_LOGIN, MT5_PASSWORD e MT5_SERVER no Windows.")
+        return 2
+    try:
+        login = int(login_raw) if login_raw else None
+    except ValueError:
+        print("ERRO: MT5_LOGIN deve ser o número da conta.")
+        return 2
+
+    init_kwargs = {}
+    if login is not None:
+        init_kwargs.update({"login": login, "password": password, "server": server})
+    if args.terminal:
+        initialized = mt5.initialize(args.terminal, **init_kwargs)
+    else:
+        initialized = mt5.initialize(**init_kwargs)
     if not initialized:
-        print("Falha ao conectar ao terminal MT5:", mt5.last_error())
+        print("Falha ao conectar/autenticar no terminal MT5:", mt5.last_error())
         return 3
 
     try:
