@@ -2863,6 +2863,11 @@ def _analyze_candles_legacy(candles: list[dict]) -> dict:
     )
     df = df.loc[valid].reset_index(drop=True)
 
+    # Séries necessárias aos diagnósticos RSI/KDJ exibidos abaixo.
+    # Eram referenciadas sem inicialização neste escopo, causando NameError: rsi14.
+    rsi14 = rsi(df.close, 14)
+    k, d, j = kdj_custom(df.high, df.low, df.close, period=14, k_period=9, d_period=3)
+
     modules = _independent_strategy_modules(df)
     active = [name for name, data in modules.items() if data.get("active")]
     indicators = dict(result.get("indicators") or {})
