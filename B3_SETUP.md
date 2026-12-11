@@ -5,13 +5,14 @@ O módulo `b3_analyzer.py` adiciona uma API independente para receber ticks de W
 ## Estado atual
 
 - API montada em `/api/b3`.
-- `GET /api/b3/status`: estado do feed, idade do último tick e métricas de latência.
+- `GET /api/b3/status`: estado do feed, idade do último tick e métricas de latência (mínima, média, p50, p95 e máxima) em janela móvel de até 1.000 ticks por ativo.
 - `POST /api/b3/tick`: entrada de um tick recebido por um adaptador externo.
 - `GET /api/b3/signals`: sinais paper gerados.
 - `WS /api/b3/stream`: transmissão de ticks e sinais em tempo real.
 - Símbolos aceitos: contratos com prefixo WIN ou WDO (por exemplo, WINF27 e WDOF27).
 - Sinais de rompimento de máxima/mínima das últimas 20 velas M1 completas. Stop e alvo são calculados por ATR; parâmetros iniciais configuráveis por ambiente.
-- Ticks com atraso superior a `B3_MAX_TICK_AGE_MS` (padrão 2.000 ms), relógio muito adiantado ou fora de ordem são rejeitados.
+- Ticks com atraso superior a `B3_MAX_TICK_AGE_MS` (padrão 2.000 ms), relógio mais de 500 ms adiantado ou fora de ordem são rejeitados. Desvios pequenos do relógio são reportados separadamente em `clock_skew_ms`; eles não são apresentados como latência negativa.
+- Preços e volumes não finitos (`NaN`/`Infinity`) são rejeitados.
 
 ## Configuração
 
